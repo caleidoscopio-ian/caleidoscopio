@@ -17,6 +17,26 @@
 - NUNCA atribuir query params a enums sem validação
 - NUNCA commitar arquivos `.env` ou dumps de banco
 
+## Credenciais de terceiros (SAP e futuras integrações)
+
+- Senha e token de serviço externo são gravados **cifrados** com `cifrar`/`decifrar`
+  de `@/lib/cripto` (AES-256-GCM, chave `CONFIG_SECRET_KEY`, formato `v1:iv:tag:dado`).
+  Sem a chave o helper **lança erro** — nunca cai para texto puro.
+- A credencial **nunca volta ao navegador**, nem cifrada: o GET devolve só
+  `senhaDefinida: boolean` (ver `configPublica` em `@/lib/sap/config`).
+- Campo de senha vazio no formulário = **manter** a atual; apagar só com
+  `limparSenha: true` explícito. Salvar outro campo não pode derrubar a credencial.
+- Mudou usuário, senha, ambiente ou URL → token guardado e resultado do último
+  teste são zerados (não valem para o destino novo).
+- URL de API configurável pela tela é chamada **pelo servidor**: aceitar só
+  `https://`, sem usuário/senha embutidos, sem `?`/`#` (reduz SSRF); só admins editam.
+- Nunca logar usuário, senha ou token — nem em `registrarErroApi`.
+- Diagnóstico de chamada externa mostrado na tela (ex.: "Testar conexão") leva
+  a senha e o token **mascarados** (`•••• (N caracteres)`), nunca o valor — ver
+  `DiagnosticoSap` em `@/lib/sap/cliente`.
+- URL colada pela clínica é reduzida ao endereço base (`urlBaseSap`): colar o
+  endereço do Swagger ou da rota de login não pode gerar caminho duplicado.
+
 ## Isolamento Multi-Tenant
 
 - Todas queries incluem filtro `tenantId`

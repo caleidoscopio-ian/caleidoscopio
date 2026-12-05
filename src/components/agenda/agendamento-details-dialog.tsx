@@ -535,16 +535,27 @@ export function AgendamentoDetailsDialog({
               </ActionButton>
             )}
 
-            {agendamento.status === StatusAgendamento.CONFIRMADO && onIniciarAtendimento && (
-              <ActionButton
-                onClick={() => {
-                  onIniciarAtendimento(agendamento.id)
-                  onOpenChange(false)
-                }}
-              >
-                <PlayCircle />
-                Iniciar Atendimento
-              </ActionButton>
+            {(agendamento.status === StatusAgendamento.CONFIRMADO ||
+              agendamento.status === StatusAgendamento.EM_ATENDIMENTO) &&
+              onIniciarAtendimento && (
+              // Só com o paciente presente: "Confirmar" (presença confirmada por
+              // telefone) não libera — o check-in da recepção, sim
+              agendamento.status === StatusAgendamento.CONFIRMADO && !agendamento.hora_chegada ? (
+                <ActionButton disabled title="A recepção precisa registrar o check-in do paciente">
+                  <Clock />
+                  Aguardando check-in
+                </ActionButton>
+              ) : (
+                <ActionButton
+                  onClick={() => {
+                    onIniciarAtendimento(agendamento.id)
+                    onOpenChange(false)
+                  }}
+                >
+                  <PlayCircle />
+                  {agendamento.status === StatusAgendamento.EM_ATENDIMENTO ? 'Abrir Sessão' : 'Iniciar Atendimento'}
+                </ActionButton>
+              )
             )}
 
             {(agendamento.status === StatusAgendamento.AGENDADO ||

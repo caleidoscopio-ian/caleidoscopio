@@ -159,11 +159,16 @@ trilha que some em metade do produto faz o título saltar 20px entre telas.
 | invólucro | `min-h-dvh p-3 md:p-4` → `flex gap-3 md:gap-4` |
 | sidebar | 264px (88px recolhida), `glass sticky top-4 rounded-[1.75rem]` |
 | main | `rounded-[1.75rem] md:rounded-[2rem] bg-panel/80 backdrop-blur-xl` |
-| conteúdo | `mx-auto w-full max-w-[1480px] px-4 py-5 md:px-7 md:py-6` |
+| conteúdo | `w-full px-4 py-5 md:px-7 md:py-6 2xl:px-10` |
 | abaixo da topbar | `mt-6 md:mt-7` → `space-y-7` |
 
-O `max-w-[1480px]` é o que impede a tabela de esticar até a borda em monitor
-largo. Era a maior diferença estrutural que faltava.
+**Sem teto de largura no conteúdo** (decisão de 29/11/2026, divergência do v2).
+O clone usava `mx-auto max-w-[1480px]`: em monitor de 2560px isso abria um
+vão grande entre a sidebar e o conteúdo, e a tabela de pacientes rolava na
+horizontal com espaço sobrando. Agora o conteúdo ocupa a área do `main` e só
+o recuo lateral cresce em `2xl`. Não reintroduzir o teto na casca — se uma
+tela específica precisar de largura de leitura (formulário longo, texto
+corrido), limite **dentro** dela.
 
 `CascaV2` (`@/components/shell/casca`) é a composição **sem** o
 `ProtectedRoute`; `MainLayout` é a casca mais a proteção. A separação existe
@@ -577,6 +582,18 @@ export default function NomePage() {
 - Níveis de dificuldade customizáveis
 - Mecanismos de reforço positivo
 
+## Função de hook em dependência de efeito precisa ser estável
+
+`useToast()` devolvia um `toast` **novo a cada render**. Página que seguia o lint
+e o punha nas dependências de um `useEffect` de carga entrava em loop (busca →
+setState → render → toast novo → efeito de novo), e cada volta validava o token
+no Sistema 1 — a tela ficava inutilizável (29/11/2026, `/financeiro` e
+`/configuracoes`). Hoje `toast` é criado fora do hook e é sempre o mesmo.
+
+Hook novo que devolve função: criar fora do hook ou com `useCallback`. Antes de
+pôr uma função de hook nas dependências, conferir que ela é estável.
+`usePermissions().can` **não é** — não usar em dependência de efeito de carga.
+
 ## Formulários
 
 - Sempre usar React Hook Form com resolver Zod
@@ -724,6 +741,35 @@ arquivo e a tela não podem divergir. No CSV a hierarquia é dado (colunas de n�
 preenchidas em cascata), não indentação, para a planilha conseguir filtrar;
 vírgula decimal e BOM UTF-8 por causa do Excel pt-BR; e `null` vira célula vazia,
 nunca zero.
+
+## Resultado da avaliação — escala ordinal, não série categórica
+
+`/historico-sessoes/avaliacao/[id]` (AVA-03) tem as abas Geral, Por Nível e Por
+Atividade, e Exportar PDF. O "olho" de uma sessão de **avaliação** no Histórico
+abre essa página; o modal ficou só para sessão de plano.
+
+- **Números em `@/lib/resultado-avaliacao`** (funções puras). Tela, gráfico e
+  PDF leem as mesmas funções — não recalcular em componente.
+- **A escala é a da avaliação**, não fixa: VB-MAPP pontua 0/50/100, o Socially
+  Savvy 0/25/50/100 + N/A. Cada valor vira uma faixa (`faixasDaEscala`).
+- **Cor da escala é ORDINAL** (`.viz-escala` em globals.css,
+  `--viz-ordinal-1..5`, um tom só do claro ao escuro, validado com
+  `--ordinal`). As `--viz-serie-*` são categóricas: pintariam "Sempre" e
+  "Nunca" como coisas sem relação. `corDaFaixa` espalha N valores pelos 5
+  passos. N/A não está na escala: `--viz-na`, cinza.
+- **Média ignora N/A; atividade sem resposta tem média `null`** e sai do
+  gráfico com nota ("sem resposta não é zero"). Na sessão do João (demonstração)
+  o Nível 3 inteiro fica de fora em vez de aparecer como 0%.
+- **Barra 100% empilhada horizontal**, não barras agrupadas verticais como na
+  referência da ata: os nomes dos domínios são longos e na vertical teriam de
+  ser girados. Radar só com ≥ 3 atividades com média; a lista ao lado é a
+  versão legível dele.
+- **PDF desenhado com primitivas do jsPDF** (`@/lib/exportar-resultado-avaliacao`),
+  não captura de tela: nítido na impressora e independente do tema.
+
+Dados de demonstração na Clinica A: `tools/gerar-avaliacao-demo-clinica-a.ts`
+(simula por padrão, `--aplicar`, `--remover`) — "VB-MAPP (Demonstração)",
+170 tarefas, 3 sessões finalizadas.
 
 ## Filtro: controle discreto aplica na hora
 

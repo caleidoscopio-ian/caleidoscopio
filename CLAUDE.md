@@ -119,6 +119,7 @@ NUNCA: `any` type · query sem `tenantId` · import de `src/` · `dangerouslySet
 
 - `NEXT_PUBLIC_MANAGER_API_URL` — URL do Sistema 1 (Manager)
 - `DATABASE_URL` — Connection string PostgreSQL
+- `CONFIG_SECRET_KEY` — chave AES-256 (32 bytes em base64) que cifra credenciais de terceiros (`@/lib/cripto`). **Mesmo valor** no `.env` e na Vercel; trocar a chave torna ilegíveis as senhas já salvas (é preciso digitá-las de novo em `/configuracoes`). Nunca imprimir nem commitar.
 
 ## Módulos do Sistema
 
@@ -140,7 +141,7 @@ NUNCA: `any` type · query sem `tenantId` · import de `src/` · `dangerouslySet
 | 14 | Profissional Detalhe + Repasse | `/terapeutas/[id]` | Implementado |
 | 15 | Procedimentos e Pacotes | `/procedimentos`, `/procedimentos/[id]`, `/pacotes/[id]` | Implementado |
 | 16 | Check-in e Recepção | `/check-in` | Implementado |
-| 17 | Filiais (Multi-Unidade) | `/filiais` | Implementado (Fases 0-6 concluídas) |
+| 17 | Filiais (Multi-Unidade) | `/filiais` | Implementado (Fases 0-6 concluídas) · Matriz (05/12/2026): clínica sem filial ganha "Matriz"; uma por clínica; não exclui/desativa |
 | 18 | Mapa de Ocupação de Salas | `/salas/mapa-ocupacao` | Implementado |
 | 20 | Taxa de Agendamento por Profissional | `/taxa-ocupacao` | Implementado |
 | 21 | Histórico de Atendimentos | `/historico-atendimentos` | Implementado |
@@ -151,3 +152,6 @@ NUNCA: `any` type · query sem `tenantId` · import de `src/` · `dangerouslySet
 | 26 | Filial no Agendamento (campo autoritativo + escopo multi-filial) | `/agenda`, `/usuarios` | Implementado (Fases 0-4) |
 | 27 | Grade de Horário da Sala + Capacidade | `/salas` (modal), `/salas/mapa-ocupacao` (aba Dashboard) | Implementado |
 | 28 | Design System v2 (tokens, kit, casca, modo noite) | `/design-system` (guia visual) | Implementado |
+| 29 | Resultado da Avaliação (Geral / Por Nível / Por Atividade + PDF) | `/historico-sessoes/avaliacao/[id]` | Implementado |
+| 30 | Integração SAP (códigos nos cadastros + configuração + status financeiro) | `/financeiro` (abas Atendimentos/Profissionais), cadastros, `/configuracoes` | Envio real de PV/PC, conciliação de status e confirmação de pedido incerto prontos (29/11/2026); falta homologação ponta a ponta |
+| 31 | Configurações da clínica (integrações e padrões, sem valor fixo no código) | `/configuracoes` | Implementado (aba Integração SAP) |

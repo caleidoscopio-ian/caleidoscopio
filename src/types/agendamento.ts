@@ -49,6 +49,7 @@ export interface Agendamento {
   motivo_falta?: string | null
   senha_autorizacao?: string | null
   numero_guia?: string | null
+  senha_nao_aplica?: boolean
   /** Unidade do atendimento (Módulo 26). Null em registros anteriores ao backfill. */
   filialId?: string | null
   serieId?: string | null

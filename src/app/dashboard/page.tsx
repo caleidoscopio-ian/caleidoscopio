@@ -42,6 +42,8 @@ interface DashboardStats {
   atividadesCadastradas: number;
   sessõesHoje: number;
   totalTerapeutas?: number;
+  /** Mesma regra da agenda: "todos" (ver de todos) ou só os pacientes da agenda do terapeuta */
+  escopo?: "agenda" | "sem-profissional" | "todos";
 }
 
 interface Sessao {
@@ -398,9 +400,15 @@ export default function DashboardPage() {
             <StatCard
               tom="blue"
               size="hero"
-              rotulo="Total de Pacientes"
+              rotulo={stats?.escopo === "todos" || !stats?.escopo ? "Total de Pacientes" : "Meus Pacientes"}
               valor={stats?.totalPacientes ?? 0}
-              hint={isAdmin ? "Na clínica" : "Sob seus cuidados"}
+              hint={
+                stats?.escopo === "agenda"
+                  ? "Com agendamento no seu nome"
+                  : stats?.escopo === "sem-profissional"
+                    ? "Usuário sem profissional vinculado"
+                    : "Na clínica"
+              }
               icone={<Users />}
             />
             <StatCard

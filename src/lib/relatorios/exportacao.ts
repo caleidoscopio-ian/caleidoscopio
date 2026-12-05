@@ -213,7 +213,7 @@ export function temDetalhe(grupos: GrupoRelatorio[]): boolean {
  *
  * Devolve null em qualquer falha — PDF sem logo é melhor que exportação quebrada.
  */
-async function carregarLogo(): Promise<{ dataUrl: string; proporcao: number } | null> {
+export async function carregarLogo(): Promise<{ dataUrl: string; proporcao: number } | null> {
   try {
     const img = new Image();
     img.src = LOGO;

@@ -79,6 +79,9 @@ export interface Convenio {
   nome_fantasia: string | null
   cnpj: string
   registro_ans: string | null
+  /** Integração SAP: cliente (cardCode) do convênio */
+  codigo_externo_1?: string | null
+  codigo_externo_2?: string | null
   tipo: TipoConvenio
   status: StatusConvenio
   telefone: string | null
@@ -89,6 +92,8 @@ export interface Convenio {
   contato_telefone: string | null
   contato_email: string | null
   prazo_pagamento_dias: number | null
+  /** Prazo para recorrer de glosa, contado da emissão do demonstrativo (padrão 30) */
+  prazo_recurso_dias: number
   dia_fechamento: number | null
   dia_entrega_guias: number | null
   percentual_repasse: number | null
@@ -182,6 +187,8 @@ export const convenioSchema = z.object({
   nome_fantasia: z.string().max(200).optional().or(z.literal('')),
   cnpj: z.string().min(14, 'CNPJ inválido').max(18),
   registro_ans: z.string().max(20).optional().or(z.literal('')),
+  codigo_externo_1: z.string().max(50, 'No máximo 50 caracteres').optional().or(z.literal('')),
+  codigo_externo_2: z.string().max(50, 'No máximo 50 caracteres').optional().or(z.literal('')),
   tipo: z.enum(['PLANO_SAUDE', 'CONVENIO_EMPRESA', 'CONVENIO_ESCOLAR', 'CONVENIO_PUBLICO', 'PARTICULAR_DESCONTO', 'OUTROS']),
   status: z.enum(['ATIVO', 'INATIVO', 'SUSPENSO', 'EM_NEGOCIACAO']),
 
@@ -196,6 +203,7 @@ export const convenioSchema = z.object({
 
   // Financeiro
   prazo_pagamento_dias: z.coerce.number().int().min(0).max(365).optional().nullable(),
+  prazo_recurso_dias: z.coerce.number().int().min(1, 'Mínimo de 1 dia').max(365).optional().nullable(),
   dia_fechamento: z.coerce.number().int().min(1).max(31).optional().nullable(),
   dia_entrega_guias: z.coerce.number().int().min(1).max(31).optional().nullable(),
   percentual_repasse: z.coerce.number().min(0).max(100).optional().nullable(),

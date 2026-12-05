@@ -61,6 +61,9 @@ export async function GET(
             telefone: true,
           },
         },
+        // Contexto do atendimento (faixa de Iniciar Sessão aberta pela agenda)
+        salaRelacao: { select: { id: true, nome: true, cor: true } },
+        procedimento: { select: { id: true, nome: true, cor: true } },
       },
     });
 

@@ -3,6 +3,14 @@ import { prisma } from '@/lib/prisma'
 import { getAuthenticatedUser, hasPermission, isAdminUser } from '@/lib/auth/server'
 import { Prisma } from '@prisma/client'
 import { registrarErroApi } from "@/lib/erro-prisma";
+import { ErroCodigoSap, lerCodigosSap } from "@/lib/sap/codigos";
+
+/** Prazo de recurso de glosa: inteiro de 1 a 365 dias. Devolve a mensagem de erro ou null. */
+function prazoRecursoForaDoIntervalo(v: unknown): string | null {
+  if (v == null || v === '') return null
+  const n = Number(v)
+  return Number.isInteger(n) && n >= 1 && n <= 365 ? null : 'Prazo de recurso deve ser um número inteiro entre 1 e 365 dias'
+}
 
 export async function GET(request: NextRequest) {
   try {
@@ -97,13 +105,35 @@ export async function POST(request: NextRequest) {
     const {
       razao_social, nome_fantasia, cnpj, registro_ans, tipo, status,
       telefone, email, site, endereco, contato_nome, contato_telefone, contato_email,
-      prazo_pagamento_dias, dia_fechamento, dia_entrega_guias, percentual_repasse,
+      prazo_pagamento_dias, prazo_recurso_dias, dia_fechamento, dia_entrega_guias, percentual_repasse,
       data_inicio_contrato, data_fim_contrato, data_ultimo_reajuste, observacoes,
     } = body
 
     if (!razao_social || !cnpj || !tipo) {
       return NextResponse.json({ success: false, error: 'Razão social, CNPJ e tipo são obrigatórios' }, { status: 400 })
     }
+    // Códigos SAP (Módulo 30) — opcionais; o de cliente não repete na clínica
+    let codigosSap: Partial<Record<'codigo_externo_1' | 'codigo_externo_2', string | null>>
+    try {
+      codigosSap = lerCodigosSap(body, { codigo_externo_1: 'Código Externo 1', codigo_externo_2: 'Código Externo 2' })
+    } catch (e) {
+      if (e instanceof ErroCodigoSap) return NextResponse.json({ success: false, error: e.message }, { status: 400 })
+      throw e
+    }
+    if (codigosSap.codigo_externo_1) {
+      const emUso = await prisma.convenio.findFirst({
+        where: { tenantId: user.tenant.id, codigo_externo_1: codigosSap.codigo_externo_1 },
+        select: { razao_social: true, nome_fantasia: true },
+      })
+      if (emUso) {
+        return NextResponse.json(
+          { success: false, error: `O Código Externo 1 "${codigosSap.codigo_externo_1}" já está no convênio ${emUso.nome_fantasia || emUso.razao_social}` },
+          { status: 409 }
+        )
+      }
+    }
+    const prazoRecursoInvalido = prazoRecursoForaDoIntervalo(prazo_recurso_dias)
+    if (prazoRecursoInvalido) return NextResponse.json({ success: false, error: prazoRecursoInvalido }, { status: 400 })
 
     // Validar CNPJ único por tenant
     const cnpjLimpo = cnpj.replace(/\D/g, '')
@@ -122,6 +152,7 @@ export async function POST(request: NextRequest) {
         nome_fantasia: nome_fantasia || null,
         cnpj: cnpjLimpo,
         registro_ans: registro_ans || null,
+        ...codigosSap,
         tipo,
         status: status || 'EM_NEGOCIACAO',
         telefone: telefone || null,
@@ -132,6 +163,8 @@ export async function POST(request: NextRequest) {
         contato_telefone: contato_telefone || null,
         contato_email: contato_email || null,
         prazo_pagamento_dias: prazo_pagamento_dias ?? null,
+        // Sem valor: o padrão do banco (30 dias)
+        ...(prazo_recurso_dias != null && prazo_recurso_dias !== '' ? { prazo_recurso_dias: Number(prazo_recurso_dias) } : {}),
         dia_fechamento: dia_fechamento ?? null,
         dia_entrega_guias: dia_entrega_guias ?? null,
         percentual_repasse: percentual_repasse ?? null,
@@ -188,6 +221,17 @@ export async function PUT(request: NextRequest) {
       return NextResponse.json({ success: false, error: 'ID do convênio é obrigatório' }, { status: 400 })
     }
 
+    // Prazo de recurso: obrigatório no banco (padrão 30) — vazio na edição mantém o atual
+    if ('prazo_recurso_dias' in dados) {
+      if (dados.prazo_recurso_dias == null || dados.prazo_recurso_dias === '') {
+        delete dados.prazo_recurso_dias
+      } else {
+        const erroPrazo = prazoRecursoForaDoIntervalo(dados.prazo_recurso_dias)
+        if (erroPrazo) return NextResponse.json({ success: false, error: erroPrazo }, { status: 400 })
+        dados.prazo_recurso_dias = Number(dados.prazo_recurso_dias)
+      }
+    }
+
     // Verificar ownership
     const convenioExistente = await prisma.convenio.findFirst({
       where: { id, tenantId: user.tenant.id },
@@ -208,6 +252,31 @@ export async function PUT(request: NextRequest) {
       }
       dados.cnpj = cnpjLimpo
     }
+
+    // Códigos SAP (Módulo 30) — opcionais; o de cliente não repete na clínica
+    let codigosSap: Partial<Record<'codigo_externo_1' | 'codigo_externo_2', string | null>>
+    try {
+      codigosSap = lerCodigosSap(body, { codigo_externo_1: 'Código Externo 1', codigo_externo_2: 'Código Externo 2' })
+    } catch (e) {
+      if (e instanceof ErroCodigoSap) return NextResponse.json({ success: false, error: e.message }, { status: 400 })
+      throw e
+    }
+    if (codigosSap.codigo_externo_1) {
+      const emUso = await prisma.convenio.findFirst({
+        where: { tenantId: user.tenant.id, codigo_externo_1: codigosSap.codigo_externo_1, NOT: { id } },
+        select: { razao_social: true, nome_fantasia: true },
+      })
+      if (emUso) {
+        return NextResponse.json(
+          { success: false, error: `O Código Externo 1 "${codigosSap.codigo_externo_1}" já está no convênio ${emUso.nome_fantasia || emUso.razao_social}` },
+          { status: 409 }
+        )
+      }
+    }
+    // Substitui o que veio cru no corpo pelo valor normalizado
+    delete dados.codigo_externo_1
+    delete dados.codigo_externo_2
+    Object.assign(dados, codigosSap)
 
     // Converter datas
     if (dados.data_inicio_contrato) dados.data_inicio_contrato = new Date(dados.data_inicio_contrato)

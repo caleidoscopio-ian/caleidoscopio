@@ -2,76 +2,136 @@
 
 import {
   BarChart, Bar, XAxis, YAxis, CartesianGrid, Tooltip as RTooltip,
-  ResponsiveContainer, LineChart, Line, Cell, PieChart, Pie, Legend,
+  ResponsiveContainer, LineChart, Line, Cell, PieChart, Pie,
 } from "recharts";
-import { TrendingDown, DollarSign, RefreshCw, AlertCircle, CheckCircle2, Clock } from "lucide-react";
-import { formatBRL } from "@/lib/preco-procedimento";
 import {
-  CATEGORIA_GLOSA_LABEL, STATUS_GLOSA_LABEL, CATEGORIA_GLOSA_COLOR,
-  STATUS_GLOSA_BADGE,
-} from "@/types/glosa";
-import type { GlosaDashboard } from "@/types/glosa";
-import { Badge } from "@/components/ui/badge";
-import { cn } from "@/lib/utils";
-import { Panel, StatCard } from "@/components/kit";
+  TrendingDown, DollarSign, RefreshCw, AlertCircle, CheckCircle2, Clock,
+  Layers, BarChartHorizontal, ChartPie, LineChart as IconeLinha,
+} from "lucide-react";
+import { formatBRL } from "@/lib/preco-procedimento";
+import { CATEGORIA_GLOSA_LABEL, STATUS_GLOSA_LABEL } from "@/types/glosa";
+import type { CategoriaGlosa, GlosaDashboard, StatusGlosa } from "@/types/glosa";
+import { EstadoVazio, Panel, StatCard, StatusPill, type TomStatus } from "@/components/kit";
 
 interface DashboardGlosasProps {
   dashboard: GlosaDashboard;
 }
 
-interface TooltipEntry { name?: string; value?: number; color?: string; payload?: { status?: string; total?: number } }
+/**
+ * Cor da categoria: paleta categórica validada (`--viz-serie-*`, em
+ * `.viz-relatorio`), em ordem FIXA pela categoria — a cor segue a entidade,
+ * não a posição no ranking. São 8 categorias e 6 slots: as duas últimas
+ * dobram no cinza neutro ("dobrar em Outros", regra da paleta).
+ */
+const COR_CATEGORIA: Record<CategoriaGlosa, string> = {
+  ADMINISTRATIVA: "var(--viz-serie-1)",
+  TECNICA:        "var(--viz-serie-2)",
+  LINEAR:         "var(--viz-serie-3)",
+  DUPLICIDADE:    "var(--viz-serie-4)",
+  TABELA:         "var(--viz-serie-5)",
+  PRAZO:          "var(--viz-serie-6)",
+  DOCUMENTACAO:   "var(--ink-4)",
+  OUTROS:         "var(--ink-4)",
+};
 
-function ValorTooltip({ active, payload, label }: { active?: boolean; payload?: TooltipEntry[]; label?: string }) {
-  if (!active || !payload || payload.length === 0) return null;
-  return (
-    <div className="bg-background border rounded shadow px-3 py-2 text-xs">
-      {label && <div className="font-medium mb-1">{label}</div>}
-      {payload.map((p, i) => (
-        <div key={i}>{String(p.name ?? "")}: {formatBRL(Number(p.value ?? 0))}</div>
-      ))}
-    </div>
-  );
+/** Status é ESTADO, não série: usa a paleta de status do tema (com rótulo ao lado). */
+const COR_STATUS: Record<StatusGlosa, string> = {
+  PENDENTE:   "var(--warning)",
+  EM_RECURSO: "var(--info)",
+  RECUPERADA: "var(--success)",
+  PARCIAL:    "var(--violet)",
+  NEGADA:     "var(--danger)",
+  ACATADA:    "var(--ink-4)",
+};
+
+const TOM_STATUS: Record<StatusGlosa, TomStatus> = {
+  PENDENTE:   "warning",
+  EM_RECURSO: "info",
+  RECUPERADA: "success",
+  PARCIAL:    "violet",
+  NEGADA:     "danger",
+  ACATADA:    "neutral",
+};
+
+/** Eixo em reais compacto: "850", "1,2 mil". O antigo `(v/1000).toFixed(0)k` dava "0k" para tudo abaixo de 500. */
+function reaisCompacto(v: number): string {
+  if (Math.abs(v) >= 1000) return `${(v / 1000).toLocaleString("pt-BR", { maximumFractionDigits: 1 })} mil`;
+  return v.toLocaleString("pt-BR", { maximumFractionDigits: 0 });
 }
 
-function PieTooltip({ active, payload }: { active?: boolean; payload?: TooltipEntry[] }) {
-  if (!active || !payload || payload.length === 0) return null;
-  const d = payload[0].payload;
-  if (!d) return null;
-  return (
-    <div className="bg-background border rounded shadow px-3 py-2 text-xs">
-      <div>{STATUS_GLOSA_LABEL[d.status as keyof typeof STATUS_GLOSA_LABEL] ?? d.status}: {d.total}</div>
-    </div>
-  );
-}
+const EIXO = { fontSize: 11, fill: "var(--viz-eixo)" };
 
-function LineTooltipComp({ active, payload, label }: { active?: boolean; payload?: TooltipEntry[]; label?: string }) {
-  if (!active || !payload || payload.length === 0) return null;
+function Dica({ titulo, linhas }: { titulo?: string; linhas: { rotulo: string; valor: string; cor?: string }[] }) {
   return (
-    <div className="bg-background border rounded shadow px-3 py-2 text-xs space-y-1">
-      {label && <div className="font-medium">{label}</div>}
-      {payload.map((p, i) => (
-        <div key={i} style={{ color: String(p.color ?? "#000") }}>
-          {p.name === "glosado" ? "Glosado" : "Recuperado"}: {formatBRL(Number(p.value ?? 0))}
+    <div className="rounded-xl border border-hairline bg-surface px-3 py-2 text-xs shadow-card">
+      {titulo && <p className="mb-1 font-semibold text-ink">{titulo}</p>}
+      {linhas.map((l) => (
+        <div key={l.rotulo} className="flex items-center gap-1.5">
+          {l.cor && <span className="size-2 rounded-full" style={{ backgroundColor: l.cor }} aria-hidden />}
+          <span className="text-ink-3">{l.rotulo}:</span>
+          <span className="tabular font-medium text-ink">{l.valor}</span>
         </div>
       ))}
     </div>
   );
 }
 
-const STATUS_COLOR: Record<string, string> = {
-  PENDENTE: "#eab308", EM_RECURSO: "#3b82f6", RECUPERADA: "#22c55e",
-  PARCIAL: "#14b8a6", NEGADA: "#ef4444", ACATADA: "#9ca3af",
-};
+/** Barra horizontal fina com ponta arredondada — o desenho do v2. */
+function BarrasHorizontais({
+  dados,
+  cor,
+  rotuloValor,
+}: {
+  dados: { rotulo: string; valor: number; cor?: string }[];
+  cor?: string;
+  rotuloValor: string;
+}) {
+  const altura = Math.max(160, dados.length * 44 + 40);
+  return (
+    <div className="viz-relatorio w-full" style={{ height: altura }}>
+      <ResponsiveContainer width="100%" height="100%">
+        <BarChart data={dados} layout="vertical" margin={{ top: 4, right: 16, left: 4, bottom: 0 }} barCategoryGap="34%">
+          <CartesianGrid horizontal={false} stroke="var(--viz-grade)" strokeDasharray="3 4" />
+          <XAxis type="number" tickFormatter={reaisCompacto} tick={EIXO} tickLine={false} axisLine={false} />
+          <YAxis type="category" dataKey="rotulo" width={110} tick={EIXO} tickLine={false} axisLine={false} />
+          <RTooltip
+            cursor={{ fill: "var(--viz-grade)", fillOpacity: 0.4 }}
+            content={({ active, payload }) => {
+              const d = payload?.[0]?.payload as { rotulo: string; valor: number } | undefined;
+              if (!active || !d) return null;
+              return <Dica titulo={d.rotulo} linhas={[{ rotulo: rotuloValor, valor: formatBRL(d.valor) }]} />;
+            }}
+          />
+          <Bar dataKey="valor" maxBarSize={16} radius={[0, 8, 8, 0]} isAnimationActive={false}>
+            {dados.map((d) => (
+              <Cell key={d.rotulo} fill={d.cor ?? cor} />
+            ))}
+          </Bar>
+        </BarChart>
+      </ResponsiveContainer>
+    </div>
+  );
+}
 
 export function DashboardGlosas({ dashboard }: DashboardGlosasProps) {
   const { resumo, por_categoria, por_convenio, por_status, evolucao_mensal } = dashboard;
   const pctRecup = Math.round(resumo.taxa_recuperacao * 100);
   const pctGlosa = Math.round(resumo.taxa_glosa * 100);
 
+  const dadosCategoria = [...por_categoria]
+    .sort((a, b) => b.valor - a.valor)
+    .map((c) => ({
+      rotulo: CATEGORIA_GLOSA_LABEL[c.categoria as CategoriaGlosa] ?? c.categoria,
+      valor: c.valor,
+      cor: COR_CATEGORIA[c.categoria as CategoriaGlosa] ?? "var(--ink-4)",
+    }));
+  const dadosConvenio = por_convenio.slice(0, 8).map((c) => ({ rotulo: c.nome, valor: c.valor }));
+  const totalStatus = por_status.reduce((a, s) => a + s.total, 0);
+
   return (
     <div className="space-y-6">
       {/* KPI cards */}
-      <div className="anim-escalonada grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
+      <div className="anim-escalonada grid grid-cols-2 gap-4 md:grid-cols-3 lg:grid-cols-6">
         <StatCard
           tom="blue"
           size="sm"
@@ -80,7 +140,6 @@ export function DashboardGlosas({ dashboard }: DashboardGlosasProps) {
           valor={<span className="text-danger-ink">{resumo.total_glosas}</span>}
           hint={<>{resumo.pendentes} pendentes</>}
         />
-
         <StatCard
           tom="lavender"
           size="sm"
@@ -89,7 +148,6 @@ export function DashboardGlosas({ dashboard }: DashboardGlosasProps) {
           valor={<span className="text-danger-ink">{formatBRL(resumo.valor_glosado_total)}</span>}
           hint={pctGlosa > 0 ? `${pctGlosa}% do faturado` : "no período"}
         />
-
         <StatCard
           tom="mint"
           size="sm"
@@ -98,7 +156,6 @@ export function DashboardGlosas({ dashboard }: DashboardGlosasProps) {
           valor={<span className="text-success-ink">{formatBRL(resumo.valor_recuperado_total)}</span>}
           hint="via recurso"
         />
-
         <StatCard
           tom="peach"
           size="sm"
@@ -107,43 +164,25 @@ export function DashboardGlosas({ dashboard }: DashboardGlosasProps) {
           valor={<span className="text-brand">{formatBRL(resumo.valor_em_recurso)}</span>}
           hint="aguardando resposta"
         />
-
         <StatCard
           tom="blue"
           size="sm"
           icone={<RefreshCw />}
           rotulo="Taxa Recuperação"
           valor={
-            <span
-              className={
-                pctRecup >= 70
-                  ? "text-success-ink"
-                  : pctRecup >= 40
-                    ? "text-warning-ink"
-                    : "text-danger-ink"
-              }
-            >
+            <span className={pctRecup >= 70 ? "text-success-ink" : pctRecup >= 40 ? "text-warning-ink" : "text-danger-ink"}>
               {pctRecup}%
             </span>
           }
           hint="do valor recorrido"
         />
-
         <StatCard
           tom="lavender"
           size="sm"
           icone={<AlertCircle />}
           rotulo="Taxa de Glosa"
           valor={
-            <span
-              className={
-                pctGlosa <= 5
-                  ? "text-success-ink"
-                  : pctGlosa <= 15
-                    ? "text-warning-ink"
-                    : "text-danger-ink"
-              }
-            >
+            <span className={pctGlosa <= 5 ? "text-success-ink" : pctGlosa <= 15 ? "text-warning-ink" : "text-danger-ink"}>
               {pctGlosa}%
             </span>
           }
@@ -152,88 +191,112 @@ export function DashboardGlosas({ dashboard }: DashboardGlosasProps) {
       </div>
 
       {/* Gráficos */}
-      <div className="grid grid-cols-1 lg:grid-cols-2 gap-6">
-        {/* Por categoria */}
-        <Panel titulo="Glosas por Categoria">
-          {por_categoria.length === 0 ? (
-            <p className="text-sm text-muted-foreground text-center py-8">Sem dados no período.</p>
+      <div className="grid grid-cols-1 gap-6 lg:grid-cols-2">
+        <Panel icone={<Layers />} titulo="Glosas por Categoria">
+          {dadosCategoria.length === 0 ? (
+            <EstadoVazio icone={<Layers />} titulo="Sem dados no período" />
           ) : (
-            <ResponsiveContainer width="100%" height={220}>
-              <BarChart data={por_categoria.sort((a, b) => b.valor - a.valor)} layout="vertical" margin={{ left: 8, right: 40 }}>
-                <CartesianGrid strokeDasharray="3 3" horizontal={false} />
-                <XAxis type="number" tickFormatter={(v: number) => formatBRL(v).replace("R$ ", "")} tick={{ fontSize: 10 }} />
-                <YAxis type="category" dataKey="categoria" tickFormatter={(v: string) => CATEGORIA_GLOSA_LABEL[v as keyof typeof CATEGORIA_GLOSA_LABEL] ?? v} width={90} tick={{ fontSize: 11 }} />
-                <RTooltip content={<ValorTooltip />} />
-                <Bar dataKey="valor" radius={[0, 4, 4, 0]}>
-                  {por_categoria.map((e, i) => (
-                    <Cell key={i} fill={CATEGORIA_GLOSA_COLOR[e.categoria] ?? "#9ca3af"} />
-                  ))}
-                </Bar>
-              </BarChart>
-            </ResponsiveContainer>
+            <BarrasHorizontais dados={dadosCategoria} rotuloValor="Valor glosado" />
           )}
         </Panel>
 
-        {/* Por convênio */}
-        <Panel titulo="Glosas por Convênio">
-          {por_convenio.length === 0 ? (
-            <p className="text-sm text-muted-foreground text-center py-8">Sem dados no período.</p>
+        <Panel icone={<BarChartHorizontal />} titulo="Glosas por Convênio">
+          {dadosConvenio.length === 0 ? (
+            <EstadoVazio icone={<BarChartHorizontal />} titulo="Sem dados no período" />
           ) : (
-            <ResponsiveContainer width="100%" height={220}>
-              <BarChart data={por_convenio.slice(0, 8)} layout="vertical" margin={{ left: 8, right: 40 }}>
-                <CartesianGrid strokeDasharray="3 3" horizontal={false} />
-                <XAxis type="number" tickFormatter={(v: number) => formatBRL(v).replace("R$ ", "")} tick={{ fontSize: 10 }} />
-                <YAxis type="category" dataKey="nome" width={90} tick={{ fontSize: 11 }} />
-                <RTooltip content={<ValorTooltip />} />
-                <Bar dataKey="valor" fill="#ef4444" radius={[0, 4, 4, 0]} />
-              </BarChart>
-            </ResponsiveContainer>
+            // Série única (valor glosado): uma cor só, sem legenda
+            <BarrasHorizontais dados={dadosConvenio} cor="var(--danger)" rotuloValor="Valor glosado" />
           )}
         </Panel>
 
-        {/* Status (pizza) */}
-        <Panel titulo="Status das Glosas">
+        <Panel icone={<ChartPie />} titulo="Status das Glosas">
           {por_status.length === 0 ? (
-            <p className="text-sm text-muted-foreground text-center py-8">Sem dados no período.</p>
+            <EstadoVazio icone={<ChartPie />} titulo="Sem dados no período" />
           ) : (
-            <div className="flex items-center gap-4">
-              <ResponsiveContainer width="55%" height={180}>
-                <PieChart>
-                  <Pie data={por_status} dataKey="total" nameKey="status" cx="50%" cy="50%" outerRadius={70}>
-                    {por_status.map((e, i) => (
-                      <Cell key={i} fill={STATUS_COLOR[e.status] ?? "#9ca3af"} />
-                    ))}
-                  </Pie>
-                  <RTooltip content={<PieTooltip />} />
-                </PieChart>
-              </ResponsiveContainer>
-              <div className="space-y-2 flex-1">
-                {por_status.map((e) => (
-                  <div key={e.status} className="flex items-center justify-between text-xs">
-                    <Badge variant="outline" className={cn("text-xs border", STATUS_GLOSA_BADGE[e.status as keyof typeof STATUS_GLOSA_BADGE])}>
-                      {STATUS_GLOSA_LABEL[e.status as keyof typeof STATUS_GLOSA_LABEL] ?? e.status}
-                    </Badge>
-                    <span className="font-medium tabular-nums">{e.total}</span>
-                  </div>
-                ))}
+            <div className="grid items-center gap-5 sm:grid-cols-[minmax(0,1fr)_minmax(0,1.1fr)]">
+              <div className="viz-relatorio h-[200px] w-full">
+                <ResponsiveContainer width="100%" height="100%">
+                  <PieChart>
+                    <Pie
+                      data={por_status}
+                      dataKey="total"
+                      nameKey="status"
+                      innerRadius="58%"
+                      outerRadius="90%"
+                      // vão de 2px na cor da superfície entre as fatias
+                      stroke="var(--viz-superficie)"
+                      strokeWidth={2}
+                      isAnimationActive={false}
+                    >
+                      {por_status.map((e) => (
+                        <Cell key={e.status} fill={COR_STATUS[e.status as StatusGlosa] ?? "var(--ink-4)"} />
+                      ))}
+                    </Pie>
+                    <RTooltip
+                      content={({ active, payload }) => {
+                        const d = payload?.[0]?.payload as { status: StatusGlosa; total: number } | undefined;
+                        if (!active || !d) return null;
+                        return (
+                          <Dica
+                            linhas={[{
+                              rotulo: STATUS_GLOSA_LABEL[d.status] ?? d.status,
+                              valor: `${d.total} (${totalStatus ? Math.round((d.total / totalStatus) * 100) : 0}%)`,
+                              cor: COR_STATUS[d.status],
+                            }]}
+                          />
+                        );
+                      }}
+                    />
+                  </PieChart>
+                </ResponsiveContainer>
               </div>
+              {/* Legenda é a lista: status com rótulo, nunca só a cor */}
+              <ul className="space-y-2">
+                {por_status.map((e) => (
+                  <li key={e.status} className="flex items-center justify-between gap-3 rounded-full bg-surface-muted py-2 pr-4 pl-2">
+                    <StatusPill tom={TOM_STATUS[e.status as StatusGlosa] ?? "neutral"} ponto>
+                      {STATUS_GLOSA_LABEL[e.status as StatusGlosa] ?? e.status}
+                    </StatusPill>
+                    <span className="tabular text-sm font-semibold text-ink">{e.total}</span>
+                  </li>
+                ))}
+              </ul>
             </div>
           )}
         </Panel>
 
-        {/* Evolução mensal */}
-        <Panel titulo="Evolução Mensal (últimos 6 meses)">
-          <ResponsiveContainer width="100%" height={180}>
-            <LineChart data={evolucao_mensal} margin={{ left: 8, right: 16 }}>
-              <CartesianGrid strokeDasharray="3 3" />
-              <XAxis dataKey="mes" tick={{ fontSize: 11 }} />
-              <YAxis tickFormatter={(v: number) => `${(v / 1000).toFixed(0)}k`} tick={{ fontSize: 10 }} />
-              <RTooltip content={<LineTooltipComp />} />
-              <Legend formatter={(v) => v === "glosado" ? "Glosado" : "Recuperado"} />
-              <Line type="monotone" dataKey="glosado" stroke="#ef4444" strokeWidth={2} dot={false} />
-              <Line type="monotone" dataKey="recuperado" stroke="#22c55e" strokeWidth={2} dot={false} />
-            </LineChart>
-          </ResponsiveContainer>
+        <Panel icone={<IconeLinha />} titulo="Evolução Mensal (últimos 6 meses)">
+          <div className="viz-relatorio h-[220px] w-full">
+            <ResponsiveContainer width="100%" height="100%">
+              <LineChart data={evolucao_mensal} margin={{ top: 8, right: 16, left: 4, bottom: 0 }}>
+                <CartesianGrid vertical={false} stroke="var(--viz-grade)" strokeDasharray="3 4" />
+                <XAxis dataKey="mes" tick={EIXO} tickLine={false} axisLine={false} />
+                <YAxis tickFormatter={reaisCompacto} tick={EIXO} tickLine={false} axisLine={false} width={56} />
+                <RTooltip
+                  cursor={{ stroke: "var(--viz-grade)" }}
+                  content={({ active, payload, label }) => {
+                    if (!active || !payload?.length) return null;
+                    return (
+                      <Dica
+                        titulo={String(label ?? "")}
+                        linhas={payload.map((p) => ({
+                          rotulo: p.dataKey === "glosado" ? "Glosado" : "Recuperado",
+                          valor: formatBRL(Number(p.value ?? 0)),
+                          cor: p.dataKey === "glosado" ? "var(--danger)" : "var(--success)",
+                        }))}
+                      />
+                    );
+                  }}
+                />
+                <Line type="monotone" dataKey="glosado" stroke="var(--danger)" strokeWidth={2} dot={false} activeDot={{ r: 4, strokeWidth: 2, stroke: "var(--viz-superficie)" }} isAnimationActive={false} />
+                <Line type="monotone" dataKey="recuperado" stroke="var(--success)" strokeWidth={2} dot={false} activeDot={{ r: 4, strokeWidth: 2, stroke: "var(--viz-superficie)" }} isAnimationActive={false} />
+              </LineChart>
+            </ResponsiveContainer>
+          </div>
+          <div className="mt-3 flex items-center gap-5 text-xs text-ink-2">
+            <span className="inline-flex items-center gap-1.5"><span className="size-2.5 rounded-full bg-danger" aria-hidden />Glosado</span>
+            <span className="inline-flex items-center gap-1.5"><span className="size-2.5 rounded-full bg-success" aria-hidden />Recuperado</span>
+          </div>
         </Panel>
       </div>
     </div>

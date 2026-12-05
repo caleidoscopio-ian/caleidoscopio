@@ -28,8 +28,9 @@ export async function PATCH(
     if (!await hasPermission(user, 'edit_schedule')) return NextResponse.json({ success: false, error: 'Sem permissão' }, { status: 403 })
 
     const body = await request.json()
-    const { action, motivo, senha_autorizacao, numero_guia } = body as {
+    const { action, motivo, senha_autorizacao, numero_guia, senha_nao_aplica } = body as {
       action: CheckInAction; motivo?: string; senha_autorizacao?: string; numero_guia?: string
+      senha_nao_aplica?: boolean
     }
 
     const acoes: CheckInAction[] = ['confirmar', 'checkin', 'iniciar', 'finalizar', 'no-show', 'reabrir']
@@ -47,12 +48,23 @@ export async function PATCH(
       return NextResponse.json({ success: false, error: 'Agendamento não encontrado' }, { status: 404 })
     }
 
-    // Regra de negócio: no check-in, se o paciente tem convênio, a senha é obrigatória
-    const temConvenio = !!agendamento.paciente?.convenioId
-    if (action === 'checkin' && temConvenio && !senha_autorizacao?.trim()) {
+    // Regra de negócio: o check-in não fecha sem a senha de autorização — para
+    // QUALQUER paciente —, a menos que a recepção marque explicitamente "senha
+    // não se aplica" (particular, ou atendimento sem autorização). A senha é a
+    // chave primária da conciliação de glosas; em branco, a guia não casa.
+    if (action === 'checkin' && !senha_autorizacao?.trim() && senha_nao_aplica !== true) {
       return NextResponse.json(
-        { success: false, error: 'Senha de autorização é obrigatória para pacientes com convênio' },
+        { success: false, error: 'Informe a senha de autorização ou marque "Senha não se aplica"' },
         { status: 400 }
+      )
+    }
+
+    // Atendimento só começa com o paciente presente: "Confirmar" (presença
+    // confirmada por telefone) não libera — só o check-in, que registra a chegada
+    if (action === 'iniciar' && !agendamento.hora_chegada) {
+      return NextResponse.json(
+        { success: false, error: 'Faça o check-in do paciente antes de iniciar o atendimento' },
+        { status: 422 }
       )
     }
 
@@ -79,6 +91,7 @@ export async function PATCH(
       motivo_falta?: string | null
       senha_autorizacao?: string | null
       numero_guia?: string | null
+      senha_nao_aplica?: boolean
       valor_cobrado?: number | null
     }
 
@@ -93,8 +106,11 @@ export async function PATCH(
           status: StatusAgendamento.CONFIRMADO,
           hora_chegada: now,
           checkin_por: user.id,
-          // Persistir identificadores de faturamento informados no check-in
+          // Persistir identificadores de faturamento informados no check-in.
+          // "Não se aplica" fica gravado para distinguir "particular / sem
+          // autorização" de "esqueceram de preencher". Com senha, desmarca.
           ...(senha_autorizacao?.trim() ? { senha_autorizacao: senha_autorizacao.trim() } : {}),
+          senha_nao_aplica: !senha_autorizacao?.trim() && senha_nao_aplica === true,
           ...(numero_guia?.trim() ? { numero_guia: numero_guia.trim() } : {}),
           // Confirmar automaticamente se ainda AGENDADO
           ...(agendamento.status === StatusAgendamento.AGENDADO ? { confirmado_em: now, confirmado_por: user.id } : {}),

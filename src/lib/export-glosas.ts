@@ -65,56 +65,118 @@ export function exportarGlosasCSV(
 
 // ── PDF ─────────────────────────────────────────────────────────────────────
 
+export interface ContextoPdfGlosas {
+  /** Nome da clínica — o PDF circula fora da tela e precisa dizer de onde veio */
+  clinica?: string | null;
+  /** Filtros ativos, já em texto ("Convênio: Unimed", "Situação: Prazo vencido") */
+  filtros?: string[];
+}
+
+const MARGEM = 14;
+
+/**
+ * PDF do Detalhamento de glosas — mesmo cabeçalho da Central de Relatórios
+ * (logo, clínica, título, período, filtros) e mesmo rodapé, para os relatórios
+ * do sistema saírem com a mesma cara.
+ */
 export async function exportarGlosasPDF(
   linhas: Glosa[],
   periodo: { inicio: string; fim: string },
-  resumo: GlosaResumo
+  resumo: GlosaResumo,
+  ctx: ContextoPdfGlosas = {}
 ): Promise<void> {
   const { default: jsPDF } = await import("jspdf");
   const { default: autoTable } = await import("jspdf-autotable");
+  const { carregarLogo } = await import("@/lib/relatorios/exportacao");
 
   const doc = new jsPDF({ orientation: "landscape", unit: "mm", format: "a4" });
-  const periodoStr = `${fmtDt(periodo.inicio)} a ${fmtDt(periodo.fim)}`;
+  const largura = doc.internal.pageSize.getWidth();
+  const periodoStr = periodo.inicio && periodo.fim ? `${fmtDt(periodo.inicio)} a ${fmtDt(periodo.fim)}` : "todo o período";
 
-  doc.setFontSize(14);
-  doc.setFont("helvetica", "bold");
-  doc.text("Atendimentos Glosados", 14, 16);
-  doc.setFontSize(9);
-  doc.setFont("helvetica", "normal");
-  doc.text(`Período: ${periodoStr}`, 14, 22);
+  // ── Cabeçalho ─────────────────────────────────────────────────────────────
+  const logo = await carregarLogo();
+  const LOGO_MM = 26;
+  let x = MARGEM;
+  let alturaLogo = 0;
+  if (logo) {
+    try {
+      const altura = LOGO_MM * logo.proporcao;
+      doc.addImage(logo.dataUrl, "PNG", MARGEM, 10, LOGO_MM, altura);
+      x = MARGEM + LOGO_MM + 6;
+      alturaLogo = 10 + altura;
+    } catch {
+      x = MARGEM; // logo corrompida não derruba o relatório
+    }
+  }
 
-  const kpiY = 28;
-  const kpis = [
-    `Total: ${resumo.total_glosas}`,
-    `Valor Glosado: ${formatBRL(resumo.valor_glosado_total)}`,
+  let y = 14;
+  if (ctx.clinica) {
+    doc.setFontSize(9).setFont("helvetica", "bold").setTextColor(100);
+    doc.text(ctx.clinica.toUpperCase(), x, y);
+    doc.setTextColor(0);
+    y += 6;
+  }
+  doc.setFontSize(14).setFont("helvetica", "bold");
+  doc.text("Atendimentos Glosados", x, y);
+  y += 6;
+  doc.setFontSize(9).setFont("helvetica", "normal").setTextColor(80);
+  doc.text(`Período: ${periodoStr}`, x, y);
+  y += 5;
+  const filtros = (ctx.filtros ?? []).filter(Boolean);
+  if (filtros.length > 0) {
+    doc.setFontSize(8);
+    const linhasFiltro = doc.splitTextToSize(`Filtros: ${filtros.join("   ·   ")}`, largura - x - MARGEM) as string[];
+    doc.text(linhasFiltro, x, y);
+    y += 4 * linhasFiltro.length + 1;
+  }
+  doc.setTextColor(0);
+
+  const yLinha = Math.max(y + 1, alturaLogo + 3);
+  doc.setDrawColor(210).setLineWidth(0.3);
+  doc.line(MARGEM, yLinha, largura - MARGEM, yLinha);
+
+  // ── Totais ────────────────────────────────────────────────────────────────
+  const yTotais = yLinha + 6;
+  doc.setFontSize(8).setFont("helvetica", "bold");
+  const totais = [
+    `Glosas: ${resumo.total_glosas}`,
+    `Glosado: ${formatBRL(resumo.valor_glosado_total)}`,
     `Recuperado: ${formatBRL(resumo.valor_recuperado_total)}`,
-    `Em Recurso: ${formatBRL(resumo.valor_em_recurso)}`,
-    `Taxa Recuperação: ${Math.round(resumo.taxa_recuperacao * 100)}%`,
-    `Taxa Glosa: ${Math.round(resumo.taxa_glosa * 100)}%`,
+    `Em recurso: ${formatBRL(resumo.valor_em_recurso)}`,
+    `Taxa de recuperação: ${Math.round(resumo.taxa_recuperacao * 100)}%`,
+    `Taxa de glosa: ${Math.round(resumo.taxa_glosa * 100)}%`,
   ];
-  doc.setFontSize(8);
-  kpis.forEach((k, i) => doc.text(k, 14 + i * 46, kpiY));
+  const larguraTotal = (largura - MARGEM * 2) / totais.length;
+  totais.forEach((t, i) => doc.text(t, MARGEM + i * larguraTotal, yTotais));
+  doc.setFont("helvetica", "normal");
+
+  // ── Tabela ────────────────────────────────────────────────────────────────
+  const prazoTexto = (l: Glosa): string => {
+    if (l.status !== "PENDENTE" || l.dias_para_prazo === null) return "—";
+    const d = l.dias_para_prazo;
+    if (d < 0) return `Vencida (${fmtDt(l.prazo_recurso)})`;
+    if (d === 0) return "Vence hoje";
+    return `${fmtDt(l.prazo_recurso)} (${d}d)`;
+  };
 
   autoTable(doc, {
-    startY: kpiY + 6,
+    startY: yTotais + 5,
+    margin: { left: MARGEM, right: MARGEM, bottom: 14 },
     styles: { fontSize: 7, cellPadding: 1.5, overflow: "linebreak" },
-    headStyles: { fillColor: [220, 38, 38], textColor: 255, fontStyle: "bold" },
-    alternateRowStyles: { fillColor: [254, 242, 242] },
+    headStyles: { fillColor: [59, 130, 246], textColor: 255, fontStyle: "bold" },
+    alternateRowStyles: { fillColor: [248, 250, 252] },
     columnStyles: {
-      0: { cellWidth: 20 }, 1: { cellWidth: 20 }, 2: { cellWidth: 34 },
-      3: { cellWidth: 30 }, 4: { cellWidth: 28 }, 5: { cellWidth: 22 },
-      6: { cellWidth: 22 }, 7: { cellWidth: 20 }, 8: { cellWidth: 20 },
-      9: { cellWidth: 20 },
+      0: { cellWidth: 18 }, 1: { cellWidth: 18 }, 2: { cellWidth: 36 },
+      8: { halign: "right" }, 9: { halign: "right" }, 10: { halign: "right" },
     },
     head: [[
-      "Data Glosa", "Dt. Atend.", "Paciente", "Profissional",
-      "Procedimento", "Convênio", "Categoria", "Status",
-      "Vl. Cobrado", "Vl. Glosado", "Vl. Recuperado",
+      "Data glosa", "Dt. atend.", "Paciente", "Profissional", "Procedimento",
+      "Convênio", "Categoria", "Status", "Cobrado", "Glosado", "Recuperado", "Prazo recurso",
     ]],
     body: linhas.map((l) => [
       fmtDt(l.data_glosa),
-      fmtDt(l.data_atendimento),
-      l.paciente.nome,
+      fmtDt(l.data_atendimento) || "—",
+      l.sem_vinculo ? `${l.paciente.nome} (sem atendimento)` : l.paciente.nome,
       l.profissional?.nome ?? "—",
       l.procedimento?.nome ?? "—",
       l.convenio?.nome ?? "Particular",
@@ -123,16 +185,30 @@ export async function exportarGlosasPDF(
       formatBRL(l.valor_cobrado),
       formatBRL(l.valor_glosado),
       l.valor_recuperado !== null ? formatBRL(l.valor_recuperado) : "—",
+      prazoTexto(l),
     ]),
-    didDrawPage: (d) => {
-      const pageCount = doc.getNumberOfPages();
-      doc.setFontSize(7);
+    didParseCell: (d) => {
+      if (d.section !== "body") return;
+      // "—" em cinza para não parecer zero; prazo vencido em vermelho
+      if (d.cell.text.join("") === "—") d.cell.styles.textColor = 150;
+      if (d.column.index === 9) d.cell.styles.textColor = [190, 40, 60];
+      // "Vencida (…)" e "Vence hoje" em vermelho
+      if (d.column.index === 11 && d.cell.text.join("").startsWith("Venc")) d.cell.styles.textColor = [190, 40, 60];
+    },
+    didDrawPage: (hook) => {
+      doc.setFontSize(7).setFont("helvetica", "normal").setTextColor(100);
       doc.text(
-        `Página ${d.pageNumber} de ${pageCount}`,
-        doc.internal.pageSize.getWidth() - 14,
+        `Página ${hook.pageNumber} de ${doc.getNumberOfPages()}`,
+        largura - MARGEM,
         doc.internal.pageSize.getHeight() - 8,
         { align: "right" }
       );
+      doc.text(
+        [ctx.clinica, `Gerado em ${format(new Date(), "dd/MM/yyyy HH:mm", { locale: ptBR })}`].filter(Boolean).join("  ·  "),
+        MARGEM,
+        doc.internal.pageSize.getHeight() - 8
+      );
+      doc.setTextColor(0);
     },
   });
 

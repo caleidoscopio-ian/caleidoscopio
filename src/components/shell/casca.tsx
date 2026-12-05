@@ -15,7 +15,7 @@
 //     div  flex gap-3 md:gap-4
 //       aside  264px, vidro, sticky top-4
 //       main   flex-1, raio 28px → 32px no md, bg-panel/80, backdrop-blur-xl
-//         div  mx-auto w-full max-w-[1480px] px-4 py-5 md:px-7 md:py-6
+//         div  w-full px-4 py-5 md:px-7 md:py-6 2xl:px-10  (sem o teto de 1480px do v2)
 //           (topbar)
 //           div  mt-6 md:mt-7 → div.space-y-7 → conteúdo
 
@@ -89,7 +89,12 @@ export function CascaV2({ children }: { children: React.ReactNode }) {
             "min-h-[calc(100dvh-1.5rem)] md:min-h-[calc(100dvh-2rem)] md:rounded-[2rem]"
           )}
         >
-          <div className="mx-auto w-full max-w-[1480px] px-4 py-5 md:px-7 md:py-6">
+          {/* Sem teto de largura: o conteúdo ocupa a área inteira ao lado da
+              sidebar. O teto de 1480px do v2 abria um vão entre a sidebar e o
+              conteúdo em monitor largo e ainda obrigava a tabela de pacientes
+              a rolar na horizontal com espaço sobrando (decisão de 29/11/2026).
+              Em tela muito larga só o recuo lateral cresce. */}
+          <div className="w-full px-4 py-5 md:px-7 md:py-6 2xl:px-10">
             <TopbarV2
               onAlternarMenu={() => setMenuAberto(true)}
               onAlternarRecolhida={alternarRecolhida}

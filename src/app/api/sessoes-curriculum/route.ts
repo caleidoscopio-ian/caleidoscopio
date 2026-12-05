@@ -4,6 +4,7 @@ import { getAuthenticatedUser, hasPermission } from "@/lib/auth/server";
 import { randomUUID } from "crypto";
 import { Prisma, StatusSessao } from "@prisma/client";
 import { registrarErroApi } from "@/lib/erro-prisma";
+import { profissionalDaSessao } from "@/lib/pacientes-da-agenda";
 
 // Inclui clones com instruções e pontuações para uso na sessão
 const atividadesCloneInclude = {
@@ -51,6 +52,7 @@ export async function POST(request: NextRequest) {
 
     const body = await request.json();
     const { pacienteId, curriculumId, instrucoesSelecionadas } = body;
+    const agendamentoId = typeof body.agendamentoId === "string" ? body.agendamentoId : null;
     // instrucoesSelecionadas: Array<{ instrucaoId: string; atividadeCloneId: string }> | undefined
 
     if (!pacienteId || !curriculumId) {
@@ -115,20 +117,14 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Buscar qualquer profissional ativo da mesma tenant
-    const profissional = await prisma.profissional.findFirst({
-      where: {
-        tenantId: user.tenant.id,
-        ativo: true,
-      },
-    });
-
-    if (!profissional) {
-      return NextResponse.json(
-        { error: "Nenhum profissional encontrado nesta clínica" },
-        { status: 404 }
-      );
+    // Terapeuta da sessão = quem está logado; terapeuta só atende paciente da
+    // própria agenda (SES-01). Antes gravava "qualquer profissional ativo da
+    // clínica" e a sessão saía no nome de quem não atendeu.
+    const resolucao = await profissionalDaSessao(user, pacienteId, agendamentoId);
+    if (!resolucao.ok) {
+      return NextResponse.json({ success: false, error: resolucao.error }, { status: resolucao.status });
     }
+    const profissional = { id: resolucao.profissionalId };
 
     // Verificar se já existe uma sessão EM_ANDAMENTO para este paciente e curriculum
     const sessaoExistente = await prisma.sessaoCurriculum.findFirst({

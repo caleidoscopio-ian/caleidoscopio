@@ -47,7 +47,7 @@ if (status && ['EM_ANDAMENTO', 'FINALIZADA', 'CANCELADA'].includes(status)) {
 }
 ```
 
-Enums do projeto: `StatusSessao`, `StatusProgresso`, `FaseAtividade`, `StatusAgendamento`, `TipoEncaminhamento`, `StatusEncaminhamento`, `TipoRelatorio`, `TipoAnexo`, `TipoRecompensa`, `TipoAvaliacao`, `CategoriaGlosa`, `StatusGlosa`, `StatusConciliacao`, `Sexo`, `ParentescoResponsavel`, `TipoVinculoProfissional`, `EspecialidadeClinica`, `FuncaoAdministrativa`, `ConselhoProfissional`
+Enums do projeto: `StatusConciliacao` (CONCILIADO, CONCILIADO_GLOSA, NAO_ENCONTRADO, REVISAR), `StatusSessao`, `StatusProgresso`, `FaseAtividade`, `StatusAgendamento`, `TipoEncaminhamento`, `StatusEncaminhamento`, `TipoRelatorio`, `TipoAnexo`, `TipoRecompensa`, `TipoAvaliacao`, `CategoriaGlosa`, `StatusGlosa`, `StatusConciliacao`, `Sexo`, `ParentescoResponsavel`, `TipoVinculoProfissional`, `EspecialidadeClinica`, `FuncaoAdministrativa`, `ConselhoProfissional`, `AmbienteSap` (HOMOLOGACAO, PRODUCAO), `AgrupamentoPedidoSap` (POR_ATENDIMENTO, POR_CLIENTE), `StatusFinanceiro` (EM_ABERTO, DS, CONCILIADO, GLOSADO, FINALIZADO — validar com `ehStatusFinanceiro`), `OrigemStatusFinanceiro` (MANUAL, XML, GLOSA), `TipoDocumentoSap` (PV, PC), `EstadoDocumentoSap` (ENVIANDO, ENVIADO, ERRO, INCERTO)
 
 ## Máscaras e Validações Compartilhadas
 

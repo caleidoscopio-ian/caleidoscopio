@@ -50,8 +50,10 @@ import {
 } from "@/lib/serie-agendamento";
 import { NovoAgendamentoForm } from "@/components/forms/novo-agendamento-form";
 import { Agendamento, StatusAgendamento } from "@/types/agendamento";
+import { useRouter } from "next/navigation";
 import { useAuth } from "@/hooks/useAuth";
 import { useFilial } from "@/hooks/useFilial";
+import { usePermissions } from "@/hooks/usePermissions";
 import {
   format,
   addDays,
@@ -88,6 +90,10 @@ function AgendaPageContent() {
   const { user, isAdmin, tenant } = useAuth();
   const { filiais } = useFilial();
   const { toast } = useToast();
+  const router = useRouter();
+  // "Iniciar Atendimento" leva a Iniciar Sessão: só para quem pode iniciar sessões
+  const { can } = usePermissions();
+  const podeIniciarSessao = can("sessoes", "CREATE");
   // Resultado por data da recorrência: a API diz o motivo de cada falha, e sem
   // isso a recepção só via "0 criados, 11 falhas" sem saber por quê
   const [resultadoLote, setResultadoLote] = useState<ResultadoLote[] | null>(null);
@@ -808,14 +814,57 @@ function AgendaPageContent() {
     }
   };
 
-  const handleIniciarAtendimento = (id: string) => {
-    // TODO: Implementar navegação para prontuário
-    console.log("Iniciar atendimento:", id);
-    toast({
-      title: "Em desenvolvimento",
-      description:
-        "Funcionalidade de iniciar atendimento será implementada em breve",
-    });
+  /**
+   * "Iniciar Atendimento": marca o agendamento como em atendimento (mesma
+   * transição do check-in, com o horário real de início) e leva o terapeuta
+   * para Iniciar Sessão com o paciente já selecionado. Plano ou avaliação é
+   * escolha dele — o procedimento ("Terapia ABA") não diz qual.
+   */
+  const handleIniciarAtendimento = async (id: string) => {
+    const agendamento = selectedAgendamento?.id === id ? selectedAgendamento : null;
+    if (!agendamento || !user) return;
+
+    if (agendamento.status === StatusAgendamento.CONFIRMADO) {
+      // Sem check-in o atendimento não começa (o servidor também recusa)
+      if (!agendamento.hora_chegada) {
+        toast({
+          title: "Aguardando check-in",
+          description: "A recepção precisa registrar o check-in do paciente antes de iniciar o atendimento.",
+          variant: "destructive",
+        });
+        return;
+      }
+      try {
+        const res = await fetch(`/api/agendamentos/${id}/check-in`, {
+          method: "PATCH",
+          headers: {
+            "Content-Type": "application/json",
+            "X-User-Data": btoa(JSON.stringify(user)),
+            "X-Auth-Token": user.token,
+          },
+          body: JSON.stringify({ action: "iniciar" }),
+        });
+        if (!res.ok) {
+          const result = await res.json().catch(() => ({}));
+          toast({
+            title: "Não foi possível iniciar o atendimento",
+            description: result.error || "Tente novamente.",
+            variant: "destructive",
+          });
+          return;
+        }
+      } catch {
+        toast({
+          title: "Não foi possível iniciar o atendimento",
+          description: "Verifique a conexão e tente novamente.",
+          variant: "destructive",
+        });
+        return;
+      }
+    }
+
+    const params = new URLSearchParams({ pacienteId: agendamento.pacienteId, agendamentoId: id });
+    router.push(`/iniciar-sessao?${params.toString()}`);
   };
 
   const handleNovoAgendamentoClick = (
@@ -1359,7 +1408,7 @@ function AgendaPageContent() {
         onOpenChange={setShowDetalhes}
         onConfirmar={handleConfirmarAgendamento}
         onCancelar={handleCancelarAgendamento}
-        onIniciarAtendimento={handleIniciarAtendimento}
+        onIniciarAtendimento={podeIniciarSessao ? handleIniciarAtendimento : undefined}
         onEditar={handleEditarAgendamento}
         onDeletar={handleDeletarAgendamento}
       />

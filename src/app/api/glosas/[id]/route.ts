@@ -3,24 +3,13 @@ import { prisma } from "@/lib/prisma";
 import { getAuthenticatedUser, hasPermission } from "@/lib/auth/server";
 import { Prisma } from "@prisma/client";
 import type { GlosaHistoricoItem } from "@/types/glosa";
+import { INCLUDE_GLOSA, montarGlosa } from "@/lib/glosas/montar";
 import { registrarErroApi } from "@/lib/erro-prisma";
 
 interface RouteParams { params: Promise<{ id: string }> }
 
-const INCLUDE = {
-  agendamento: {
-    select: {
-      data_hora: true,
-      paciente: { select: { id: true, nome: true } },
-      profissional: { select: { id: true, nome: true } },
-      procedimento: { select: { id: true, nome: true, codigo: true } },
-    },
-  },
-  convenio: { select: { id: true, razao_social: true, nome_fantasia: true } },
-  historico: { orderBy: { createdAt: "asc" as const } },
-} satisfies Prisma.GlosaInclude;
+const INCLUDE = { ...INCLUDE_GLOSA, historico: { orderBy: { createdAt: "asc" as const } } } satisfies Prisma.GlosaInclude;
 
-function toNum(v: unknown): number { return Number(v ?? 0); }
 
 export async function GET(request: NextRequest, { params }: RouteParams) {
   try {
@@ -46,33 +35,7 @@ export async function GET(request: NextRequest, { params }: RouteParams) {
       createdAt: h.createdAt.toISOString(),
     }));
 
-    return NextResponse.json({
-      success: true,
-      data: {
-        id: glosa.id,
-        tenantId: glosa.tenantId,
-        agendamentoId: glosa.agendamentoId,
-        data_atendimento: glosa.agendamento.data_hora.toISOString(),
-        paciente: glosa.agendamento.paciente ?? { id: "", nome: "Desconhecido" },
-        profissional: glosa.agendamento.profissional,
-        procedimento: glosa.agendamento.procedimento,
-        convenio: glosa.convenio
-          ? { id: glosa.convenio.id, nome: glosa.convenio.nome_fantasia || glosa.convenio.razao_social }
-          : null,
-        valor_cobrado: toNum(glosa.valor_cobrado),
-        valor_glosado: toNum(glosa.valor_glosado),
-        valor_recuperado: glosa.valor_recuperado !== null ? toNum(glosa.valor_recuperado) : null,
-        categoria: glosa.categoria,
-        codigo_glosa: glosa.codigo_glosa,
-        motivo: glosa.motivo,
-        status: glosa.status,
-        data_glosa: glosa.data_glosa.toISOString(),
-        data_recurso: glosa.data_recurso?.toISOString() ?? null,
-        data_resolucao: glosa.data_resolucao?.toISOString() ?? null,
-        observacoes: glosa.observacoes,
-        historico,
-      },
-    });
+    return NextResponse.json({ success: true, data: { ...montarGlosa(glosa), historico } });
   } catch (error) {
     const { ref, classificacao } = registrarErroApi({ rota: "/api/glosas/[id]", acao: "GET" }, error);
     return NextResponse.json(

@@ -232,3 +232,37 @@
   --viz-serie-5: #d55181;
   --viz-serie-6: #008300;
 }
+
+/* ───── Escala de pontuação da avaliação (AVA-03) ─────
+   A escala é ORDINAL (Nunca < Às vezes < Sempre): um tom só, do mais claro
+   (pior) ao mais escuro (melhor), para a ordem aparecer na cor. Usar as
+   séries categóricas acima pintaria "Sempre" e "Nunca" como coisas sem
+   relação. `--viz-ordinal-1` é sempre o pior passo.
+   Validado (validate_palette.js --ordinal): claro contra #fff, escuro contra
+   #121f44 e #172752 — monotonia, ΔL ≥ 0.06 entre vizinhos, ponta perto da
+   superfície ≥ 2:1. Escala de 3 valores usa os passos 1, 3 e 5.
+   N/A não está na escala: cinza neutro, fora da rampa. */
+.viz-escala {
+  --viz-superficie: var(--surface);
+  --viz-grade: var(--hairline);
+  --viz-eixo: var(--ink-3);
+  --viz-ordinal-1: #86b6ef;
+  --viz-ordinal-2: #5598e7;
+  --viz-ordinal-3: #2a78d6;
+  --viz-ordinal-4: #1c5cab;
+  --viz-ordinal-5: #104281;
+  --viz-na: var(--ink-4);
+}
+
+/* No escuro a ponta perto da superfície é a mais ESCURA: inverte o sentido */
+.dark .viz-escala {
+  --viz-superficie: var(--surface);
+  --viz-grade: var(--hairline);
+  --viz-eixo: var(--ink-3);
+  --viz-ordinal-1: #256abf;
+  --viz-ordinal-2: #3987e5;
+  --viz-ordinal-3: #6da7ec;
+  --viz-ordinal-4: #9ec5f4;
+  --viz-ordinal-5: #cde2fb;
+  --viz-na: var(--ink-4);
+}

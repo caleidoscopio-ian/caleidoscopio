@@ -15,6 +15,8 @@ interface UploadResultado {
   guias_conciliadas: number;
   guias_com_glosa: number;
   guias_nao_encontradas: number;
+  guias_ambiguas?: number;
+  por_criterio?: { SENHA: number; GUIA: number; CARTEIRA_DIA: number };
   glosas_geradas: number;
   valor_glosa_total: number;
 }
@@ -129,10 +131,21 @@ export function UploadDemonstrativo({ convenios, onImportado }: UploadDemonstrat
               <div className="flex flex-col"><div className="text-xs text-muted-foreground">Não encontradas</div><div className="font-semibold text-danger-ink flex items-center gap-1">{resultado.guias_nao_encontradas > 0 && <AlertTriangle className="h-3.5 w-3.5" />}{resultado.guias_nao_encontradas}</div></div>
               <div><div className="text-xs text-muted-foreground">Glosas geradas</div><div className="font-semibold">{resultado.glosas_geradas} · {formatBRL(resultado.valor_glosa_total)}</div></div>
             </div>
+            {resultado.por_criterio && resultado.guias_conciliadas > 0 && (
+              <p className="text-xs text-ink-3">
+                Casadas por senha: {resultado.por_criterio.SENHA}
+                {resultado.por_criterio.GUIA > 0 && ` · por nº da guia: ${resultado.por_criterio.GUIA}`}
+                {resultado.por_criterio.CARTEIRA_DIA > 0 && ` · por carteirinha + dia: ${resultado.por_criterio.CARTEIRA_DIA}`}
+              </p>
+            )}
             {resultado.guias_nao_encontradas > 0 && (
               <p className="text-xs text-warning-ink flex items-start gap-1.5">
                 <FileX2 className="h-3.5 w-3.5 mt-0.5 flex-shrink-0" />
-                {resultado.guias_nao_encontradas} guia(s) sem atendimento correspondente — verifique se a senha foi preenchida no check-in.
+                <span>
+                  {resultado.guias_nao_encontradas} guia(s) sem atendimento correspondente — verifique se a senha foi preenchida no check-in.
+                  {(resultado.guias_ambiguas ?? 0) > 0 &&
+                    ` Destas, ${resultado.guias_ambiguas} têm mais de um atendimento possível (mesmo paciente, mesmo dia) e precisam de revisão.`}
+                </span>
               </p>
             )}
           </div>

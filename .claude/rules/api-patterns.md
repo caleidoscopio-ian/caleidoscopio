@@ -220,6 +220,46 @@ vazio — enquanto o check-in, que não tinha restrição, mostrava a recepção
 inteira. Usar `tipo_vinculo` aqui também estaria errado: um coordenador que
 atende precisa ver os outros, e cargo não expressa isso.
 
+### Iniciar Sessão: só paciente da agenda do terapeuta (SES-01)
+
+A mesma permissão governa com quem o terapeuta pode **iniciar sessão** —
+regra em `@/lib/pacientes-da-agenda`:
+
+- **O vínculo é o agendamento**, não o "terapeuta responsável" do cadastro
+  (0 de 263 pacientes da Espaço Singular têm esse campo). Vale qualquer
+  agendamento no nome do profissional, de qualquer data, **exceto cancelado** —
+  cancelar e remarcar no nome de outro é como a clínica passa o atendimento
+  adiante (ata de 17/11/2026). Falta continua valendo.
+- `GET /api/pacientes?paraSessao=1` aplica o filtro e devolve `escopoSessao`
+  (`agenda` · `sem-profissional` · `todos`) para a tela explicar a lista
+  vazia. Sem o parâmetro a lista continua completa — as outras telas precisam.
+- **O servidor confere**: `POST /api/sessoes-curriculum` e
+  `POST /api/sessoes-avaliacao` passam por `profissionalDaSessao`, que resolve
+  o terapeuta e responde 403 para paciente fora da agenda.
+- **O terapeuta da sessão é quem está logado.** O POST do plano gravava
+  "qualquer profissional ativo da clínica" (o primeiro que o banco devolvia).
+  Admin sem profissional próprio usa o profissional do agendamento mais
+  recente do paciente.
+- Continuar sessão já aberta não passa por essa regra (`/aplicar-*` e o botão
+  Continuar do histórico): o trabalho já existe.
+- **O dashboard segue a mesma regra** (`/api/dashboard/stats`,
+  `sessoes-recentes`, `agenda-hoje`): terapeuta conta e lista só os pacientes
+  da própria agenda ("Meus Pacientes"); quem tem `view_all_schedules` vê a
+  clínica. A agenda de hoje decidia por **cargo** (`isAdminUser`) — recepção
+  não-admin com "ver de todos" via a agenda do dia vazia. Atividades
+  cadastradas continuam da clínica inteira (catálogo, não dado de paciente).
+- **Iniciar pela agenda**: "Iniciar Atendimento" no detalhe do agendamento
+  (só para quem tem `sessoes: CREATE`) faz a transição `iniciar` do check-in
+  (CONFIRMADO → EM_ATENDIMENTO, `hora_inicio_real`) e abre
+  `/iniciar-sessao?pacienteId=&agendamentoId=`, com o paciente já escolhido.
+  Plano ou avaliação é escolha do terapeuta — o procedimento ("Terapia ABA")
+  não diz qual. Os POSTs recebem `agendamentoId` e a sessão fica no nome do
+  **profissional do agendamento** (terapeuta restrito só se o agendamento for
+  dele; 404 se o agendamento não for daquele paciente/clínica).
+- **Finalizar a sessão NÃO finaliza o agendamento** (decisão de 20/11/2026):
+  ATENDIDO congela o valor cobrado, então continua com a recepção no check-in.
+  Fechar sozinho exigiria `agendamentoId` na sessão (mudança de schema).
+
 > Atenção ao criar um perfil de recepção: `GET /api/agendamentos` exige
 > `view_patients` e o `POST` exige `create_patients` — o recurso é `pacientes`,
 > não `agenda`. Sem eles, marcar "Agenda: ver de todos" não resolve.
@@ -369,6 +409,213 @@ entender. O `POST` resolve nos três casos:
 Reativar também roda `clonarAtividadesFaltantes`: o currículo pode ter mudado
 enquanto o plano estava fora, e o paciente volta com o histórico antigo **mais**
 o que entrou no currículo nesse meio tempo.
+
+## Conciliação TISS: senha primeiro, carteirinha + dia só sem ambiguidade
+
+`conciliarGuias` (`@/lib/tiss/conciliacao`, função pura) casa as guias do
+demonstrativo com os atendimentos nesta ordem (decisão de 29/11/2026):
+
+1. **Senha de autorização** (capturada no check-in) — chave primária;
+2. **Nº da guia do prestador** — reserva;
+3. **Carteirinha + dia de realização** — só para guia que não casou acima.
+   A carteirinha vem de `paciente.matricula` e `PacienteConvenio.numero_carteirinha`,
+   comparada só por dígitos (`normalizarCarteira`). Casa **apenas** com um
+   atendimento e uma guia naquele paciente/dia; dois atendimentos no mesmo dia
+   (fono e ABA) ou duas guias para o mesmo dia ficam `AMBIGUO`, para revisão.
+   **Só mês não basta** — o paciente tem vários atendimentos no mês.
+
+- Atendimento casado por senha/guia sai da disputa da 3ª chave: uma guia sem
+  senha não "rouba" o atendimento de outra.
+- Cancelado e falta não recebem guia.
+- O dia da guia é o **texto** da data (`diaDaGuia`), não conversão de fuso:
+  o parser grava a data civil como meia-noite.
+- O `convenioId` do upload é validado contra o tenant (antes era gravado cru).
+
+**Senha obrigatória no check-in, para qualquer paciente**: sem senha o
+`PATCH .../check-in` com `checkin` responde 400, a menos que venha
+`senha_nao_aplica: true` (caixa "Senha não se aplica" — particular ou sem
+autorização). **`iniciar` exige `hora_chegada`**: "Confirmar" (presença por
+telefone) não libera o atendimento, só o check-in. O mesmo vale para a sessão
+aberta pela agenda (`profissionalDaSessao` com `agendamentoId` → 409).
+
+- `agendamento.senha_nao_aplica` (Boolean, padrão `false`) grava a caixa —
+  distingue "particular / sem autorização" de "esqueceram de preencher".
+  Informar senha desmarca.
+- Guia ambígua grava `status_conciliacao = REVISAR` (não `NAO_ENCONTRADO`):
+  existe atendimento, só não dá para saber qual. Na contagem da importação,
+  `guias_nao_encontradas` inclui as `REVISAR`; `guias_ambiguas` é o subconjunto.
+
+> Ambos entraram em 29/11/2026 por SQL só aditivo (`ADD COLUMN ... DEFAULT
+> false` e `ADD VALUE`), aplicado com `prisma db execute` depois de revisado —
+> não com `db push`. Contagem de todas as tabelas conferida antes e depois.
+
+## Códigos SAP nos cadastros (Módulo 30)
+
+Campos opcionais de integração com o SAP em pacientes, convênios,
+procedimentos, profissionais e filiais. Toda rota que os grava lê pelo
+`@/lib/sap/codigos` — nunca gravar o valor cru do corpo:
+
+- `undefined` (não veio) **não mexe**; vazio vira `null` (limpar); texto é
+  aparado e limitado a 50 caracteres; BPL da filial é inteiro ≥ 0.
+- Código que identifica **parceiro** (cliente ou fornecedor) **não repete na
+  clínica** — `codigo_externo_1` de paciente e de convênio,
+  `codigo_fornecedor_sap` de profissional — e o 409 diz quem já usa. Item
+  de procedimento e campos da filial **podem repetir** (item genérico; duas
+  unidades na mesma filial do SAP).
+- `Procedimento.codigo_externo` é o **centro de custo 2** (`costingCode2`) da
+  linha do pedido e **não** é o `codigo` (TUSS/interno) — não reaproveitar um
+  pelo outro. O `itemCode` é fixo, de Configurações (`item_padrao`).
+- `costingCode` = `codigo_externo_2` do convênio, ou do paciente quando o
+  atendimento é particular. Centro de custo **não** vem da filial nem de padrão
+  da clínica (mapeamento completo no plano do Módulo 30).
+
+### Pedido ao SAP: montar puro, enviar com cuidado
+
+- **Montagem só em `montarPedidos`** (`@/lib/sap/montar-pedidos`, pura). Rota
+  não monta payload à mão. Atendimento com dado faltando é **recusado com o
+  motivo e onde corrigir** — nunca vai pela metade; falta em Configurações
+  (BPL, Item PV/PC) bloqueia o envio inteiro.
+- **"Em aberto" não gera Pedido de Venda** (regra de 01/12/2026): o
+  faturamento espera o atendimento sair de Em aberto — convênio encontrado na
+  base de glosa (XML) ou particular marcado como pago. Recusa por atendimento +
+  aviso geral (`avisos` da montagem) no topo da prévia. **Não vale para o PC**:
+  o repasse segue liberado para qualquer status.
+- **Valores vêm de `atendimentosPorIds`** (`@/lib/financeiro/atendimentos`), o
+  mesmo cálculo da tela — o pedido não pode mostrar um número e enviar outro.
+- **Token por `tokenSap`** (`@/lib/sap/sessao`): reaproveita o cifrado do banco;
+  401 → relogar **uma** vez e repetir (401 vem antes de processar).
+- **Sem resposta ou 5xx = INCERTO**: o pedido pode ter sido criado. Nunca
+  reenviar sozinho; o lote para ali. 400/422 = recusado (seguro corrigir e reenviar).
+- Diagnóstico devolvido à tela mascara `Authorization` e token.
+
+### Envio real: reservar antes de chamar (`@/lib/sap/envio`)
+
+A API do SAP não tem referência externa nem idempotência. Por isso:
+
+1. **Reserva primeiro**: `SapDocumento` ENVIANDO + `SapDocumentoItem` com
+   `chave_ativa = "<agendamentoId>:<tipo>"` numa transação, **antes** do POST.
+   `chave_ativa` é `@unique` — o **banco** impede o mesmo atendimento em dois
+   pedidos ativos do mesmo tipo, inclusive com dois cliques simultâneos.
+   Liberar = `ativo: false, chave_ativa: null` (NULL não conflita).
+2. `comments` = `referenciaDoEnvio(prefixo, numero)` → `CALEIDO-000123`
+   (`numero` sequencial por clínica, `@@unique([tenantId, numero])`).
+3. Resultado: ENVIADO (docNum) · ERRO (400/422, itens liberados) · INCERTO
+   (sem resposta/5xx/sem docNum, itens **presos**). Lote para no INCERTO.
+   Processo que morre no meio deixa ENVIANDO → tela mostra "Verificar no SAP".
+4. INCERTO/ENVIANDO antigo só sai por **confirmação humana**
+   (`POST /api/financeiro/sap/documentos/[id]/resolver`): "existe, docNum X"
+   ou "não existe" (libera). Nunca reenviar sozinho.
+
+Envio real exige `IntegracaoSap.ativo`. Teste (`/api/financeiro/sap/teste`)
+não grava e só roda em homologação. Item de pedido é `onDelete: Restrict`:
+atendimento com pedido no SAP não pode ser apagado.
+
+**Agrupamento é fixo** (decisão de 05/12/2026): um pedido por **`cardCode` +
+BPL** — convênio, paciente particular (cada um o seu) ou profissional, e a
+filial do SAP —, uma linha por atendimento. A opção "Agrupamento" saiu de
+Configurações; a coluna ficou sem uso.
+
+**BPL vem da filial do atendimento** (`Filial.sap_bpl_id`, decisão de
+05/12/2026), não de Configurações: o mesmo convênio em filiais com BPLs
+diferentes vira dois pedidos; filiais com o mesmo BPL vão juntas. Filial sem
+BPL → atendimento **recusado** ("preencha no cadastro da filial"). A coluna
+`IntegracaoSap.bpl_padrao` ficou no banco, sem uso.
+
+### Matriz (`@/lib/filial-matriz`)
+
+Toda clínica tem pelo menos uma unidade. `garantirMatriz` (em `/api/me/filial`
+e `GET /api/filiais`) cria a filial **"Matriz"** (nome editável) **só** se a
+clínica não tem NENHUMA filial — sem ela a agenda travava (o formulário exige
+filial) e o BPL não teria de onde sair. Clínica que já tem filiais marca a
+sede pela tela (`POST /api/filiais/[id]/matriz`). No máximo uma por clínica,
+garantido no banco (`matriz_chave` `@unique` = tenantId só na matriz). A matriz
+não pode ser excluída nem desativada (`PUT`/`DELETE` de filiais respondem 400).
+
+**Evidência do envio**: a tela de resultado mostra resumo (criados · com erro ·
+verificar · ficaram fora), os atendimentos de cada pedido (`PedidoMontado.linhas`)
+e os recusados, com CSV para baixar. O histórico permanente é
+`GET /api/financeiro/sap/documentos` (botão "Histórico de envios"): cada
+`SapDocumento` com estado, docNum, status, `erro` (motivo ou nota de quem
+confirmou um incerto), quem enviou e os itens — inclusive os já liberados.
+
+**Conciliação** (`@/lib/sap/conciliacao-sap`): consulta só documentos
+ENVIADOS com docNum; grava `status_sap` cru + `cancelado`; cancelado no SAP
+libera os itens. Falha de consulta (inclusive o 502 de docNum inexistente)
+não muda nada. Rótulo na tela por `rotuloStatusSap` (`@/lib/sap/status-sap`):
+"Fechado" → Pago, "Aberto" → Aberto (definido pelo usuário em 29/11/2026).
+
+Plano completo das próximas fases: `.claude/plans/MODULO-30-INTEGRACAO-SAP.md`.
+
+## Status financeiro do atendimento (`/financeiro`)
+
+`agendamento.status_financeiro` é **separado** do status da agenda e só tem
+sentido com `status = ATENDIDO`. Todo atendimento nasce `EM_ABERTO` (o
+`DEFAULT` da coluna — os 1.365 existentes entraram assim em 29/11/2026).
+
+```
+convênio:   Em aberto ─(manual)─► DS ─(XML)─► Conciliado
+                                          └─► Glosado ─(glosa recuperada/acatada)─► Conciliado
+particular: Em aberto ─(manual: pagou)─► Finalizado
+```
+
+- **Toda troca passa por `@/lib/financeiro/mudar-status`** e grava
+  `HistoricoStatusFinanceiro` (anterior, novo, origem, quem, observação) na
+  mesma transação. Nunca `update` direto na coluna.
+- **Manual = qualquer status → qualquer status** (`POST /api/financeiro/status`,
+  `edit_status_financeiro`), em lote, só atendimentos `ATENDIDO` da clínica.
+- **Automático só age a partir de alguns status** — é isso que torna
+  reimportar o mesmo XML inofensivo e protege a correção manual:
+
+  | Gatilho | Vai para | Só a partir de |
+  |---|---|---|
+  | XML (`statusPeloXml`, na importação do demonstrativo) | Conciliado / Glosado | Em aberto, DS |
+  | glosa registrada ou vinculada | Glosado | Em aberto, DS, Conciliado |
+  | glosa Recuperada/Acatada, e **todas** as do atendimento resolvidas | Conciliado | Em aberto, DS, Glosado |
+
+  Glosa parcial é Glosado. "Finalizado" nunca é tocado por automação.
+- **O gancho não derruba a operação principal**: roda depois do XML/glosa já
+  gravados, via `statusSemDerrubar` — falha vira log com `ref` e `aviso` na
+  resposta, não 500.
+- O update é condicional ao status lido (`updateMany ... status_financeiro:
+  anterior`); contagem diferente → `ErroConcorrenciaStatus` (409) e nada muda.
+
+`GET /api/financeiro/atendimentos` carrega o filtro inteiro (teto
+`LIMITE_ATENDIMENTOS`) e pagina em memória: valor cobrado, repasse e resumos
+precisam do conjunto, e `?somenteIds=1` ("selecionar todos do filtro") usa o
+mesmo `where` — cartões, tabela e seleção não podem contar universos
+diferentes. Os cartões por status **ignoram o filtro de status** (são o atalho
+para ele); tabela e resumo do repasse respeitam todos os filtros.
+Particular = `valor_particular` no agendamento **ou** paciente sem convênio.
+
+Pedido de Venda/Compra e Status PV/PC já existem no tipo
+(`AtendimentoFinanceiro`) e saem `null` até a fase do SAP: o número é o que o
+SAP devolver, o status é o consultado nele.
+
+## Glosa: toda guia glosada entra no Detalhamento, com prazo
+
+Antes só a guia **casada** com atendimento virava glosa; a sem vínculo ficava
+dentro do demonstrativo, fora dos números e do controle de recurso (R$ 1.900
+na Espaço Singular). Desde 29/11/2026:
+
+- **`Glosa.agendamentoId` é opcional.** A guia glosada sem atendimento vira
+  glosa "Pendente" com `pacienteId` provável (carteirinha) e a etiqueta "Sem
+  atendimento"; `PATCH /api/glosas/[id]/vincular` liga ao atendimento depois
+  (candidatos do paciente em ±7 dias da guia), e a guia de origem passa a
+  `CONCILIADO_GLOSA`. **Nunca assumir `glosa.agendamento` presente** — monte a
+  glosa sempre por `montarGlosa` + `INCLUDE_GLOSA` (`@/lib/glosas/montar`).
+- **Uma função cria glosa de guia**: `sincronizarGlosasDoDemonstrativo`
+  (`@/lib/glosas/da-guia`) — usada pela importação e pela recuperação
+  (`tools/backfill-glosas-das-guias.ts`). Idempotente por `chave_guia`
+  (operadora + nº da guia da operadora/prestador/senha): reimportar o mesmo
+  arquivo religa a glosa em vez de duplicar. Nunca apaga nem rebaixa glosa.
+- **Prazo de recurso** = emissão do demonstrativo + `Convenio.prazo_recurso_dias`
+  (padrão 30, editável no convênio), fim do dia civil (`@/lib/glosas/prazo`).
+  Glosa manual: `data_glosa` + prazo do convênio. O prazo só é risco enquanto
+  `PENDENTE`.
+- **Alertas ignoram o período da tela** (`resumo.alertas` do `GET /api/glosas`):
+  vencidas, vencendo em 7 dias e sem vínculo contam a clínica inteira. O
+  atalho `?situacao=vencendo|vencidas|sem_vinculo` também ignora o período —
+  um prazo vencendo não some porque a glosa é de meses atrás.
 
 ## Sessão em andamento: dizer QUAL, e encerrar não é finalizar
 

@@ -62,6 +62,8 @@ export interface ProfissionalDetalhe {
   conselho?: string | null
   numero_registro?: string | null
   uf_registro?: string | null
+  /** Integração SAP: fornecedor (cardCode) do Pedido de Compra do repasse */
+  codigo_fornecedor_sap?: string | null
   salas_acesso: string[]
   ativo: boolean
   usuarioId: string | null

@@ -3,7 +3,7 @@
 import { useState, useEffect } from 'react'
 import { format } from 'date-fns'
 import { ptBR } from 'date-fns/locale'
-import { Eye, Calendar, User, Phone, Mail, MapPin, Shield, CreditCard, Stethoscope, Loader2 } from 'lucide-react'
+import { Eye, Calendar, User, Users, Phone, Mail, MapPin, CreditCard, Stethoscope, Loader2, Link2 } from 'lucide-react'
 
 import { Button } from '@/components/ui/button'
 import {
@@ -21,8 +21,9 @@ import {
   SelectTrigger,
   SelectValue,
 } from '@/components/ui/select'
-import { Badge } from '@/components/ui/badge'
 import { useAuth } from '@/hooks/useAuth'
+import { ActionButton, PersonAvatar, StatusPill } from '@/components/kit'
+import { formatarDataCivil, idadeEmAnos } from '@/lib/datas-fuso'
 
 const SEXO_LABELS: Record<string, string> = {
   MASCULINO: 'Masculino',
@@ -83,6 +84,8 @@ interface Patient {
   guardianPhone?: string
   healthInsurance?: string
   healthInsuranceNumber?: string
+  codigo_externo_1?: string | null
+  codigo_externo_2?: string | null
   convenioId?: string | null
   convenio?: { id: string; razao_social: string; nome_fantasia: string | null } | null
   profissionalId?: string | null
@@ -96,6 +99,41 @@ interface Patient {
 interface PacienteDetailsDialogProps {
   patient: Patient
   onSuccess?: () => void
+}
+
+/** Bloco do modal v2: cartão `surface-muted` com cabeçalho de ícone em `brand`. */
+function Bloco({ icone, titulo, children }: { icone?: React.ReactNode; titulo: string; children: React.ReactNode }) {
+  return (
+    <section className="space-y-3 rounded-2xl bg-surface-muted p-5">
+      <h3 className="flex items-center gap-2 text-[0.95rem] font-semibold text-ink [&>svg]:size-[1.1rem] [&>svg]:text-brand">
+        {icone}
+        {titulo}
+      </h3>
+      {children}
+    </section>
+  )
+}
+
+/** Rótulo em cima, valor embaixo. Vazio vira "—" em ink-4. */
+function Campo({ rotulo, children }: { rotulo: string; children?: React.ReactNode }) {
+  const vazio = children === null || children === undefined || children === ''
+  return (
+    <div className="min-w-0 space-y-1">
+      <p className="text-[0.75rem] text-ink-3">{rotulo}</p>
+      <div className={vazio ? 'text-ink-4' : 'text-[0.95rem] text-ink'}>{vazio ? '—' : children}</div>
+    </div>
+  )
+}
+
+/** Linha "ícone · Rótulo: valor" de contato. */
+function LinhaContato({ icone, rotulo, valor }: { icone: React.ReactNode; rotulo: string; valor: React.ReactNode }) {
+  return (
+    <div className="flex items-start gap-2 text-[0.95rem] [&>svg]:mt-0.5 [&>svg]:size-4 [&>svg]:shrink-0 [&>svg]:text-ink-4">
+      {icone}
+      <span className="shrink-0 text-ink-3">{rotulo}:</span>
+      <span className="min-w-0 text-ink">{valor}</span>
+    </div>
+  )
 }
 
 export function PacienteDetailsDialog({ patient, onSuccess }: PacienteDetailsDialogProps) {
@@ -152,25 +190,6 @@ export function PacienteDetailsDialog({ patient, onSuccess }: PacienteDetailsDia
     }
   }
 
-  // Calcular idade baseada na data de nascimento
-  const calculateAge = (birthDate: string) => {
-    const today = new Date()
-    const birth = new Date(birthDate)
-    let age = today.getFullYear() - birth.getFullYear()
-    const monthDiff = today.getMonth() - birth.getMonth()
-
-    if (monthDiff < 0 || (monthDiff === 0 && today.getDate() < birth.getDate())) {
-      age--
-    }
-
-    return age
-  }
-
-  // Formatar data para exibição
-  const formatDate = (dateString: string) => {
-    return format(new Date(dateString), 'dd/MM/yyyy', { locale: ptBR })
-  }
-
   // Formatar data e hora para exibição
   const formatDateTime = (dateString: string) => {
     return format(new Date(dateString), 'dd/MM/yyyy \'às\' HH:mm', { locale: ptBR })
@@ -181,7 +200,8 @@ export function PacienteDetailsDialog({ patient, onSuccess }: PacienteDetailsDia
     return cpf.replace(/(\d{3})(\d{3})(\d{3})(\d{2})/, '$1.$2.$3-$4')
   }
 
-  const age = calculateAge(patient.birthDate)
+  // Nascimento é dia civil: lido como texto, não como instante (ver datas-fuso)
+  const age = idadeEmAnos(patient.birthDate)
 
   const enderecoEstruturado = [
     patient.logradouro && patient.numero ? `${patient.logradouro}, ${patient.numero}` : patient.logradouro,
@@ -205,236 +225,140 @@ export function PacienteDetailsDialog({ patient, onSuccess }: PacienteDetailsDia
           <Eye className="h-4 w-4" />
         </Button>
       </DialogTrigger>
-      <DialogContent className="max-w-2xl max-h-[90vh] overflow-y-auto">
-        <DialogHeader>
-          <DialogTitle className="flex items-center gap-2">
-            <User className="h-5 w-5" />
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+        <DialogHeader className="text-left">
+          <DialogTitle className="flex items-center gap-2 text-[1.3rem]">
+            <User className="size-5 text-brand" />
             Detalhes do Paciente
           </DialogTitle>
-          <DialogDescription>
+          <DialogDescription className="text-ink-3">
             Informações completas do paciente cadastrado no sistema.
           </DialogDescription>
         </DialogHeader>
 
-        <div className="space-y-6">
-          {/* Header com Nome e Status */}
-          <div className="text-center space-y-2">
-            <h2 className="tabular text-2xl font-bold">{patient.name}</h2>
-            <div className="flex justify-center gap-2">
-              <Badge variant="secondary">{age} anos</Badge>
-              <Badge variant="outline" className="bg-success-soft text-success-ink">
-                Ativo
-              </Badge>
-            </div>
-          </div>
-
-          {/* Seção: Dados Pessoais */}
-          <div className="space-y-4">
-            <h3 className="text-lg font-semibold flex items-center gap-2">
-              <User className="h-4 w-4" />
-              Dados Pessoais
-            </h3>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-              <div className="space-y-1">
-                <label className="text-sm font-medium text-muted-foreground">CPF</label>
-                <p className="font-mono">{formatCPF(patient.cpf)}</p>
+        <div className="space-y-4">
+          {/* Identificação — faixa em gradiente, como no v2 */}
+          <div className="flex items-center gap-4 rounded-[1.5rem] bg-[linear-gradient(115deg,var(--kpi-blue-from)_0%,var(--kpi-blue-via)_55%,var(--kpi-lavender-to)_100%)] p-5">
+            <PersonAvatar nome={patient.name} tamanho={60} />
+            <div className="min-w-0 space-y-2">
+              <p className="truncate text-[1.3rem] leading-tight font-semibold text-ink">{patient.name}</p>
+              <div className="flex flex-wrap items-center gap-2">
+                {age !== null && <StatusPill tom="info">{age} {age === 1 ? 'ano' : 'anos'}</StatusPill>}
+                <StatusPill tom="success" ponto>Ativo</StatusPill>
               </div>
+            </div>
+          </div>
 
-              <div className="space-y-1">
-                <label className="text-sm font-medium text-muted-foreground">Data de Nascimento</label>
-                <div className="flex items-center gap-2">
-                  <Calendar className="h-4 w-4 text-muted-foreground" />
-                  <p>{formatDate(patient.birthDate)}</p>
-                </div>
+          {/* Dados Pessoais */}
+          <Bloco icone={<User />} titulo="Dados Pessoais">
+            <div className="grid gap-4 sm:grid-cols-3">
+              <Campo rotulo="CPF">
+                <span className="tabular">{formatCPF(patient.cpf)}</span>
+              </Campo>
+              <Campo rotulo="Data de Nascimento">
+                <span className="tabular inline-flex items-center gap-1.5">
+                  <Calendar className="size-4 text-ink-4" />
+                  {formatarDataCivil(patient.birthDate)}
+                </span>
+              </Campo>
+              <Campo rotulo="Sexo">{patient.sexo ? SEXO_LABELS[patient.sexo] || patient.sexo : null}</Campo>
+            </div>
+          </Bloco>
+
+          {/* Contato */}
+          <Bloco icone={<Phone />} titulo="Informações de Contato">
+            {!patient.phone && !patient.email && !enderecoExibicao ? (
+              <p className="text-sm text-ink-3">Nenhuma informação de contato cadastrada</p>
+            ) : (
+              <div className="space-y-2.5">
+                {patient.phone && <LinhaContato icone={<Phone />} rotulo="Telefone" valor={<span className="tabular">{patient.phone}</span>} />}
+                {patient.email && <LinhaContato icone={<Mail />} rotulo="Email" valor={patient.email} />}
+                {enderecoExibicao && <LinhaContato icone={<MapPin />} rotulo="Endereço" valor={enderecoExibicao} />}
               </div>
+            )}
+          </Bloco>
 
-              {patient.sexo && (
-                <div className="space-y-1">
-                  <label className="text-sm font-medium text-muted-foreground">Sexo</label>
-                  <p>{SEXO_LABELS[patient.sexo] || patient.sexo}</p>
-                </div>
-              )}
-            </div>
-          </div>
-
-          {/* Seção: Contato */}
-          <div className="space-y-4">
-            <h3 className="text-lg font-semibold flex items-center gap-2">
-              <Phone className="h-4 w-4" />
-              Informações de Contato
-            </h3>
-
-            <div className="space-y-3">
-              {patient.phone && (
-                <div className="flex items-center gap-2">
-                  <Phone className="h-4 w-4 text-muted-foreground" />
-                  <span className="text-sm text-muted-foreground">Telefone:</span>
-                  <span>{patient.phone}</span>
-                </div>
-              )}
-
-              {patient.email && (
-                <div className="flex items-center gap-2">
-                  <Mail className="h-4 w-4 text-muted-foreground" />
-                  <span className="text-sm text-muted-foreground">Email:</span>
-                  <span>{patient.email}</span>
-                </div>
-              )}
-
-              {enderecoExibicao && (
-                <div className="flex items-start gap-2">
-                  <MapPin className="h-4 w-4 text-muted-foreground mt-0.5" />
-                  <div className="flex flex-col">
-                    <span className="text-sm text-muted-foreground">Endereço:</span>
-                    <span className="text-sm">{enderecoExibicao}</span>
-                  </div>
-                </div>
-              )}
-
-              {!patient.phone && !patient.email && !enderecoExibicao && (
-                <p className="text-sm text-muted-foreground italic">
-                  Nenhuma informação de contato cadastrada
-                </p>
-              )}
-            </div>
-          </div>
-
-          {/* Seção: Responsáveis */}
+          {/* Responsáveis */}
           {(responsaveis.length > 0 || patient.guardianName || patient.guardianPhone) && (
-            <>
-              <div className="space-y-4">
-                <h3 className="text-lg font-semibold flex items-center gap-2">
-                  <Shield className="h-4 w-4" />
-                  Responsáveis
-                </h3>
-
-                {responsaveis.length > 0 ? (
-                  <div className="space-y-3">
-                    {responsaveis.map((r, i) => (
-                      <div key={r.id || i} className="rounded-2xl bg-surface-muted p-3 space-y-1">
-                        <div className="flex items-center gap-2 flex-wrap">
-                          <User className="h-4 w-4 text-muted-foreground" />
-                          <span className="font-medium">{r.nome}</span>
-                          <Badge variant="outline" className="text-xs">
-                            {PARENTESCO_LABELS[r.parentesco] || r.parentesco}
-                          </Badge>
-                          {r.financeiro && (
-                            <Badge variant="secondary" className="text-xs">Financeiro</Badge>
-                          )}
-                        </div>
-                        {r.telefone && (
-                          <div className="flex items-center gap-2 text-sm text-muted-foreground">
-                            <Phone className="h-3.5 w-3.5" />
-                            {r.telefone}
-                          </div>
-                        )}
-                        {r.cpf && (
-                          <div className="text-sm text-muted-foreground font-mono">
-                            CPF: {formatCPF(r.cpf)}
-                          </div>
-                        )}
+            <Bloco icone={<Users />} titulo="Responsáveis">
+              {responsaveis.length > 0 ? (
+                <div className="space-y-2.5">
+                  {responsaveis.map((r, i) => (
+                    <div key={r.id || i} className="space-y-1.5 rounded-2xl bg-surface p-4">
+                      <div className="flex flex-wrap items-center gap-2">
+                        <PersonAvatar nome={r.nome} tamanho={28} />
+                        <span className="font-medium text-ink">{r.nome}</span>
+                        <StatusPill tom="neutral">{PARENTESCO_LABELS[r.parentesco] || r.parentesco}</StatusPill>
+                        {r.financeiro && <StatusPill tom="violet">Financeiro</StatusPill>}
                       </div>
-                    ))}
-                  </div>
-                ) : (
-                  <div className="space-y-3">
-                    {patient.guardianName && (
-                      <div className="flex items-center gap-2">
-                        <User className="h-4 w-4 text-muted-foreground" />
-                        <span className="text-sm text-muted-foreground">Responsável Financeiro:</span>
-                        <span>{patient.guardianName}</span>
-                      </div>
-                    )}
-
-                    {patient.guardianPhone && (
-                      <div className="flex items-center gap-2">
-                        <Phone className="h-4 w-4 text-muted-foreground" />
-                        <span className="text-sm text-muted-foreground">Contato de Emergência:</span>
-                        <span>{patient.guardianPhone}</span>
-                      </div>
-                    )}
-                  </div>
-                )}
-              </div>
-            </>
+                      {r.telefone && (
+                        <p className="tabular flex items-center gap-2 text-sm text-ink-3">
+                          <Phone className="size-3.5" />
+                          {r.telefone}
+                        </p>
+                      )}
+                      {r.cpf && <p className="tabular text-sm text-ink-3">CPF: {formatCPF(r.cpf)}</p>}
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <div className="space-y-2.5">
+                  {patient.guardianName && <LinhaContato icone={<User />} rotulo="Responsável Financeiro" valor={patient.guardianName} />}
+                  {patient.guardianPhone && <LinhaContato icone={<Phone />} rotulo="Contato de Emergência" valor={<span className="tabular">{patient.guardianPhone}</span>} />}
+                </div>
+              )}
+            </Bloco>
           )}
 
-          {/* Seção: Convênios */}
-          <div className="space-y-4">
-            <h3 className="text-lg font-semibold flex items-center gap-2">
-              <CreditCard className="h-4 w-4" />
-              Convênios / Plano de Saúde
-            </h3>
-
-            <div className="space-y-3">
+          {/* Convênios */}
+          <Bloco icone={<CreditCard />} titulo="Convênios / Plano de Saúde">
+            <div className="space-y-2.5">
               {convenios.length > 0 ? (
                 convenios.map((c, i) => (
-                  <div key={c.id || i} className="flex items-center gap-2 flex-wrap">
-                    <CreditCard className="h-4 w-4 text-muted-foreground" />
-                    <Badge variant="outline">
-                      {c.convenio?.nome_fantasia || c.convenio?.razao_social || 'Convênio'}
-                    </Badge>
-                    {c.principal && <Badge variant="secondary" className="text-xs">Principal</Badge>}
+                  <div key={c.id || i} className="flex flex-wrap items-center gap-2">
+                    <CreditCard className="size-4 text-ink-4" />
+                    <StatusPill tom="info">{c.convenio?.nome_fantasia || c.convenio?.razao_social || 'Convênio'}</StatusPill>
+                    {c.principal && <StatusPill tom="success">Principal</StatusPill>}
                     {c.numero_carteirinha && (
-                      <span className="text-sm font-mono text-muted-foreground">
-                        Carteirinha: {c.numero_carteirinha}
-                      </span>
+                      <span className="tabular text-sm text-ink-3">Carteirinha: {c.numero_carteirinha}</span>
                     )}
                   </div>
                 ))
-              ) : patient.convenio ? (
-                <>
-                  <div className="flex items-center gap-2">
-                    <CreditCard className="h-4 w-4 text-muted-foreground" />
-                    <span className="text-sm text-muted-foreground">Convênio:</span>
-                    <Badge variant="outline">
-                      {patient.convenio.nome_fantasia || patient.convenio.razao_social}
-                    </Badge>
-                  </div>
-
+              ) : patient.convenio || patient.healthInsurance ? (
+                <div className="flex flex-wrap items-center gap-2">
+                  <CreditCard className="size-4 text-ink-4" />
+                  <StatusPill tom="info">
+                    {patient.convenio
+                      ? patient.convenio.nome_fantasia || patient.convenio.razao_social
+                      : patient.healthInsurance}
+                  </StatusPill>
                   {patient.healthInsuranceNumber && (
-                    <div className="flex items-center gap-2">
-                      <span className="text-sm text-muted-foreground">Matrícula:</span>
-                      <span className="font-mono text-sm">{patient.healthInsuranceNumber}</span>
-                    </div>
+                    <span className="tabular text-sm text-ink-3">Matrícula: {patient.healthInsuranceNumber}</span>
                   )}
-                </>
-              ) : patient.healthInsurance ? (
-                <>
-                  <div className="flex items-center gap-2">
-                    <CreditCard className="h-4 w-4 text-muted-foreground" />
-                    <span className="text-sm text-muted-foreground">Plano:</span>
-                    <Badge variant="outline">{patient.healthInsurance}</Badge>
-                  </div>
-
-                  {patient.healthInsuranceNumber && (
-                    <div className="flex items-center gap-2">
-                      <span className="text-sm text-muted-foreground">Matrícula:</span>
-                      <span className="font-mono text-sm">{patient.healthInsuranceNumber}</span>
-                    </div>
-                  )}
-                </>
+                </div>
               ) : (
                 <div className="flex items-center gap-2">
-                  <CreditCard className="h-4 w-4 text-muted-foreground" />
-                  <Badge variant="outline">Particular</Badge>
+                  <CreditCard className="size-4 text-ink-4" />
+                  <StatusPill tom="neutral">Particular</StatusPill>
                 </div>
               )}
             </div>
-          </div>
+          </Bloco>
 
-          {/* Seção: Terapeuta Responsável */}
-          <div className="space-y-4">
-            <h3 className="text-lg font-semibold flex items-center gap-2">
-              <Stethoscope className="h-4 w-4" />
-              Terapeuta Responsável
-            </h3>
+          {/* Integração SAP (Módulo 30) */}
+          <Bloco icone={<Link2 />} titulo="Integração SAP">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Campo rotulo="Código Externo 1">{patient.codigo_externo_1 ? <span className="tabular">{patient.codigo_externo_1}</span> : null}</Campo>
+              <Campo rotulo="Código Externo 2 (centro de custo)">{patient.codigo_externo_2 ? <span className="tabular">{patient.codigo_externo_2}</span> : null}</Campo>
+            </div>
+          </Bloco>
 
+          {/* Terapeuta Responsável */}
+          <Bloco icone={<Stethoscope />} titulo="Terapeuta Responsável">
             {isAdmin ? (
               <div className="flex items-center gap-2">
                 <Select value={profissionalSelecionado} onValueChange={setProfissionalSelecionado}>
-                  <SelectTrigger className="flex-1">
+                  <SelectTrigger className="h-11 flex-1 rounded-full border-hairline bg-surface">
                     <SelectValue placeholder="Selecione o terapeuta" />
                   </SelectTrigger>
                   <SelectContent>
@@ -446,51 +370,37 @@ export function PacienteDetailsDialog({ patient, onSuccess }: PacienteDetailsDia
                     ))}
                   </SelectContent>
                 </Select>
-                <Button
-                  size="sm"
+                <ActionButton
                   disabled={reatribuindo || profissionalSelecionado === (patient.profissionalId || '_none')}
                   onClick={reatribuirTerapeuta}
                 >
-                  {reatribuindo ? <Loader2 className="h-4 w-4 animate-spin" /> : 'Salvar'}
-                </Button>
+                  {reatribuindo ? <Loader2 className="animate-spin" /> : null}
+                  Salvar
+                </ActionButton>
               </div>
             ) : (
-              <p className="text-sm">
+              <p className="text-sm text-ink">
                 {patient.profissional
                   ? `${patient.profissional.nome}${patient.profissional.especialidade ? ` — ${patient.profissional.especialidade}` : ''}`
                   : 'Não atribuído'}
               </p>
             )}
-          </div>
+          </Bloco>
 
-          {/* Seção: Informações do Sistema */}
-          <div className="space-y-4">
-            <h3 className="text-lg font-semibold">Informações do Sistema</h3>
-
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-sm">
-              <div className="space-y-1">
-                <label className="font-medium text-muted-foreground">Cadastrado em</label>
-                <p>{formatDateTime(patient.createdAt)}</p>
-              </div>
-
-              <div className="space-y-1">
-                <label className="font-medium text-muted-foreground">Última atualização</label>
-                <p>{formatDateTime(patient.updatedAt)}</p>
-              </div>
-
-              <div className="space-y-1">
-                <label className="font-medium text-muted-foreground">ID do Sistema</label>
-                <p className="font-mono text-xs">{patient.id}</p>
-              </div>
+          {/* Informações do Sistema */}
+          <Bloco titulo="Informações do Sistema">
+            <div className="grid gap-4 sm:grid-cols-2">
+              <Campo rotulo="Cadastrado em"><span className="tabular">{formatDateTime(patient.createdAt)}</span></Campo>
+              <Campo rotulo="Última atualização"><span className="tabular">{formatDateTime(patient.updatedAt)}</span></Campo>
+              <Campo rotulo="ID do Sistema"><span className="tabular text-sm break-all">{patient.id}</span></Campo>
             </div>
-          </div>
+          </Bloco>
         </div>
 
-        {/* Botão para fechar */}
-        <div className="flex justify-end pt-4 border-t">
-          <Button variant="outline" onClick={() => setOpen(false)}>
+        <div className="flex justify-end pt-2">
+          <ActionButton variant="secondary" onClick={() => setOpen(false)}>
             Fechar
-          </Button>
+          </ActionButton>
         </div>
       </DialogContent>
     </Dialog>

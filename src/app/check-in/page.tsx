@@ -115,7 +115,7 @@ export default function CheckInPage() {
     return () => { if (timerRef.current) clearInterval(timerRef.current); };
   }, [isAuthenticated, user, filters]);
 
-  const handleAction = useCallback(async (id: string, action: CheckInAction, opts?: { motivo?: string; senha_autorizacao?: string; numero_guia?: string }) => {
+  const handleAction = useCallback(async (id: string, action: CheckInAction, opts?: { motivo?: string; senha_autorizacao?: string; numero_guia?: string; senha_nao_aplica?: boolean }) => {
     if (!user) return;
     let d: { success: boolean; error?: string; data?: AgendamentoCheckIn };
     try {

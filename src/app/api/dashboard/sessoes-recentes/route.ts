@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getAuthenticatedUser } from "@/lib/auth/server";
+import { escopoPacientesSessao, filtroPacientesDoEscopo } from "@/lib/pacientes-da-agenda";
 import { registrarErroApi } from "@/lib/erro-prisma";
 
 // API para buscar sessões recentes para o dashboard
@@ -25,11 +26,14 @@ export async function GET(request: NextRequest) {
     }
 
     const tenantId = user.tenant.id;
+    // Terapeuta vê só as sessões dos pacientes da própria agenda (SES-01):
+    // a lista traz nome de paciente, e o de outro terapeuta não é dele
+    const dosPacientes = filtroPacientesDoEscopo(await escopoPacientesSessao(user));
 
     // Buscar sessões de curriculum pendentes (EM_ANDAMENTO)
     const sessoesPendentes = await prisma.sessaoCurriculum.findMany({
       where: {
-        paciente: { tenantId },
+        paciente: { tenantId, ...dosPacientes },
         status: 'EM_ANDAMENTO'
       },
       include: {
@@ -54,7 +58,7 @@ export async function GET(request: NextRequest) {
     // Buscar últimas sessões de curriculum finalizadas
     const sessoesRecentes = await prisma.sessaoCurriculum.findMany({
       where: {
-        paciente: { tenantId },
+        paciente: { tenantId, ...dosPacientes },
         status: 'FINALIZADA'
       },
       include: {

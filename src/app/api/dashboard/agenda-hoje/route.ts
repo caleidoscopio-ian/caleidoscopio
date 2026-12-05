@@ -1,8 +1,8 @@
-/* eslint-disable @typescript-eslint/no-unused-vars */
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { inicioDoDia, fimDoDia } from "@/lib/datas-fuso";
-import { getAuthenticatedUser, isAdminUser } from "@/lib/auth/server";
+import { getAuthenticatedUser } from "@/lib/auth/server";
+import { escopoPacientesSessao } from "@/lib/pacientes-da-agenda";
 import { registrarErroApi } from "@/lib/erro-prisma";
 
 // API para buscar agendamentos do dia atual
@@ -29,7 +29,12 @@ export async function GET(request: NextRequest) {
     }
 
     const tenantId = user.tenant.id;
-    const isAdmin = isAdminUser(user);
+    // "Ver de todos" é PERMISSÃO, não cargo (mesma regra da /agenda): a
+    // recepção não-admin via a agenda de hoje vazia no dashboard
+    const escopo = await escopoPacientesSessao(user);
+    if (escopo.restrito && !escopo.profissionalId) {
+      return NextResponse.json({ success: true, data: [] });
+    }
 
     // Dia atual no fuso da clínica — não no fuso do servidor, que em
     // produção é UTC e viraria o dia às 21:00 no horário de Brasília
@@ -46,8 +51,8 @@ export async function GET(request: NextRequest) {
           gte: inicioHoje,
           lte: fimHoje,
         },
-        // Se não for admin, filtrar apenas agendamentos do profissional logado
-        ...(isAdmin ? {} : { profissional: { usuarioId: user.id } }),
+        // Sem "ver de todos": só os agendamentos do próprio profissional
+        ...(escopo.restrito && escopo.profissionalId ? { profissionalId: escopo.profissionalId } : {}),
       },
       include: {
         paciente: {

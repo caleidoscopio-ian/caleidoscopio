@@ -245,6 +245,9 @@ export default function ProcedimentoDetalhePage() {
                   <LinhaDado rotulo="Código TUSS">
                     {procedimento.codigo && <span className="tabular">{procedimento.codigo}</span>}
                   </LinhaDado>
+                  <LinhaDado rotulo="Código SAP (centro de custo 2)">
+                    {procedimento.codigo_externo && <span className="tabular">{procedimento.codigo_externo}</span>}
+                  </LinhaDado>
                   <LinhaDado rotulo="Autorização prévia">
                     {procedimento.requer_autorizacao ? "Obrigatória" : "Não exige"}
                   </LinhaDado>

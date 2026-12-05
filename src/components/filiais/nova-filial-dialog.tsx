@@ -15,6 +15,7 @@ import {
   FormLabel, FormMessage,
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
+import { SecaoIntegracaoSap } from "@/components/sap/secao-integracao-sap";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
@@ -40,6 +41,11 @@ const schema = z.object({
   telefone:              z.string().optional(),
   email:                 z.string().email("E-mail inválido").optional().or(z.literal("")),
   cor:                   z.string().optional(),
+  // Integração SAP (Módulo 30) — opcionais
+  sap_bpl_id:            z.string().optional().refine((v) => !v || /^\d+$/.test(v.trim()), "Informe só números"),
+  sap_centro_custo:      z.string().max(50, "No máximo 50 caracteres").optional(),
+  sap_centro_custo_2:    z.string().max(50, "No máximo 50 caracteres").optional(),
+  sap_projeto:           z.string().max(50, "No máximo 50 caracteres").optional(),
 });
 
 type FormData = z.infer<typeof schema>;
@@ -56,6 +62,7 @@ export function NovaFilialDialog({ onSuccess }: Props) {
     resolver: zodResolver(schema),
     defaultValues: {
       nome: "", razao_social: "", cnpj: "", cnes: "", tipo_estabelecimento: "",
+      sap_bpl_id: "", sap_centro_custo: "", sap_centro_custo_2: "", sap_projeto: "",
       cep: "", logradouro: "", numero: "", complemento: "", bairro: "", cidade: "", estado: "",
       endereco: "", telefone: "", email: "", cor: "#3b82f6",
     },
@@ -263,6 +270,27 @@ export function NovaFilialDialog({ onSuccess }: Props) {
                 <FormMessage />
               </FormItem>
             )} />
+            {/* Integração SAP (Módulo 30) */}
+            {/* Centros de custo não ficam na filial: costingCode vem do convênio/paciente
+                e costingCode2 do procedimento (decisão de 29/11/2026). */}
+            <SecaoIntegracaoSap descricao="A Filial SAP (BPL) é obrigatória para enviar ao SAP os pedidos dos atendimentos desta unidade (sem ela o atendimento é recusado). Projeto é opcional.">
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <FormField control={form.control} name="sap_bpl_id" render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Filial no SAP (BPL)</FormLabel>
+                    <FormControl><Input inputMode="numeric" placeholder="Ex.: 3" {...field} value={field.value ?? ""} /></FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )} />
+                <FormField control={form.control} name="sap_projeto" render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Projeto</FormLabel>
+                    <FormControl><Input maxLength={50} {...field} value={field.value ?? ""} /></FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )} />
+              </div>
+            </SecaoIntegracaoSap>
             <div className="flex justify-end gap-2 pt-2 border-t">
               <Button type="button" variant="outline" onClick={() => setOpen(false)} disabled={loading}>Cancelar</Button>
               <Button type="submit" disabled={loading}>

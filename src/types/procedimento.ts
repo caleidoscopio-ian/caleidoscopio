@@ -26,6 +26,8 @@ export interface Procedimento {
   nome: string
   descricao: string | null
   codigo: string | null
+  /** Integração SAP: centro de custo 2 (costingCode2) da linha do pedido — diferente do código TUSS */
+  codigo_externo?: string | null
   valor: number | null
   valor_particular: number | null
   duracao_padrao: number | null
@@ -53,6 +55,7 @@ export interface Procedimento {
 export const procedimentoSchema = z.object({
   nome: z.string().min(1, 'Nome é obrigatório'),
   codigo: z.string().optional().nullable(),
+  codigo_externo: z.string().max(50, 'No máximo 50 caracteres').optional().nullable(),
   descricao: z.string().optional().nullable(),
   // valor/valor_particular continuam fora do formulário — o valor é definido por convênio.
   // A duração da sessão voltou como campo obrigatório: é ela que dimensiona o

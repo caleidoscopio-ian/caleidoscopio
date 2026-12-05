@@ -82,6 +82,10 @@ export const ACTION_MAP: Record<string, ResourceAction> = {
   // Relatórios
   view_reports:             { resource: 'relatorios',    action: 'VIEW'   },
   create_reports:           { resource: 'relatorios',    action: 'CREATE' },
+  // Status financeiro do atendimento (página Financeiro) — mesmo recurso do Histórico de Atendimentos
+  edit_status_financeiro:   { resource: 'relatorios',    action: 'UPDATE' },
+  // Gerar Faturamento / Repasse / Conciliação no SAP (página Financeiro)
+  send_sap:                 { resource: 'relatorios',    action: 'UPDATE' },
 
   // Permissões
   manage_permissions:       { resource: 'permissoes',    action: 'MANAGE' },
@@ -103,6 +107,10 @@ export const ACTION_MAP: Record<string, ResourceAction> = {
   create_filiais:           { resource: 'filiais',       action: 'CREATE' },
   edit_filiais:             { resource: 'filiais',       action: 'UPDATE' },
   delete_filiais:           { resource: 'filiais',       action: 'DELETE' },
+
+  // Configurações (página /configuracoes — integrações, padrões da clínica)
+  view_configuracoes:       { resource: 'configuracoes', action: 'VIEW'   },
+  edit_configuracoes:       { resource: 'configuracoes', action: 'UPDATE' },
 }
 
 /**

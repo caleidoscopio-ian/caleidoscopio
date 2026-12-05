@@ -2,7 +2,15 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getAuthenticatedUser, hasPermission } from "@/lib/auth/server";
 import { parseDemonstrativo, TissParseError } from "@/lib/tiss";
-import { conciliarGuias, mapearCategoriaGlosa, type AtendimentoIndexavel } from "@/lib/tiss/conciliacao";
+import {
+  conciliarGuias,
+  diaDaGuia,
+  normalizarCarteira,
+  type AtendimentoIndexavel,
+} from "@/lib/tiss/conciliacao";
+import { chaveDia, parseFimPeriodo, parseInicioPeriodo } from "@/lib/datas-fuso";
+import { sincronizarGlosasDoDemonstrativo } from "@/lib/glosas/da-guia";
+import { statusPeloXml, statusSemDerrubar } from "@/lib/financeiro/mudar-status";
 import { Prisma } from "@prisma/client";
 import { registrarErroApi } from "@/lib/erro-prisma";
 
@@ -67,6 +75,19 @@ export async function POST(request: NextRequest) {
     if (!file || typeof file === "string")
       return NextResponse.json({ success: false, error: "Arquivo XML é obrigatório" }, { status: 400 });
 
+    // Convênio vindo do formulário: confere que é desta clínica antes de
+    // gravar — um id de outra clínica criaria vínculo cross-tenant
+    let convenioIdValido: string | null = null;
+    if (typeof convenioId === "string" && convenioId) {
+      const convenio = await prisma.convenio.findFirst({
+        where: { id: convenioId, tenantId: user.tenant.id },
+        select: { id: true },
+      });
+      if (!convenio)
+        return NextResponse.json({ success: false, error: "Convênio não encontrado" }, { status: 404 });
+      convenioIdValido = convenio.id;
+    }
+
     const buffer = Buffer.from(await file.arrayBuffer());
 
     // 1. Parse TISS
@@ -83,7 +104,8 @@ export async function POST(request: NextRequest) {
     if (demonstrativo.guias.length === 0)
       return NextResponse.json({ success: false, error: "Nenhuma guia encontrada no demonstrativo" }, { status: 422 });
 
-    // 2. Buscar atendimentos do tenant que tenham senha/guia (candidatos a match)
+    // 2. Candidatos a match
+    // 2a. Atendimentos com senha/guia (chaves primárias)
     const atendimentosDb = await prisma.agendamento.findMany({
       where: {
         paciente: { tenantId: user.tenant.id },
@@ -94,14 +116,67 @@ export async function POST(request: NextRequest) {
       },
       select: { id: true, senha_autorizacao: true, numero_guia: true },
     });
-    const atendimentos: AtendimentoIndexavel[] = atendimentosDb.map((a) => ({
-      agendamentoId: a.id,
-      senha: a.senha_autorizacao,
-      numero_guia: a.numero_guia,
-    }));
+    const atendimentosPorId = new Map<string, AtendimentoIndexavel>(
+      atendimentosDb.map((a) => [a.id, { agendamentoId: a.id, senha: a.senha_autorizacao, numero_guia: a.numero_guia }])
+    );
+
+    // 2b. Carteirinha + dia (reserva): pacientes cuja carteirinha aparece no
+    // arquivo, e os atendimentos deles nos dias que o arquivo cobre
+    const carteirasDoArquivo = new Set(
+      demonstrativo.guias.map((g) => normalizarCarteira(g.numero_carteira)).filter((c): c is string => !!c)
+    );
+    const diasDoArquivo = demonstrativo.guias
+      .map((g) => diaDaGuia(g.data_realizacao))
+      .filter((d): d is string => !!d)
+      .sort();
+    if (carteirasDoArquivo.size > 0 && diasDoArquivo.length > 0) {
+      const pacientes = await prisma.paciente.findMany({
+        where: {
+          tenantId: user.tenant.id,
+          OR: [
+            { matricula: { not: null } },
+            { convenios: { some: { numero_carteirinha: { not: null } } } },
+          ],
+        },
+        select: { id: true, matricula: true, convenios: { select: { numero_carteirinha: true } } },
+      });
+      const carteirasPorPaciente = new Map<string, string[]>();
+      for (const p of pacientes) {
+        const cs = [p.matricula, ...p.convenios.map((c) => c.numero_carteirinha)]
+          .map(normalizarCarteira)
+          .filter((c): c is string => !!c && carteirasDoArquivo.has(c));
+        if (cs.length > 0) carteirasPorPaciente.set(p.id, [...new Set(cs)]);
+      }
+
+      if (carteirasPorPaciente.size > 0) {
+        const atendimentosDoPeriodo = await prisma.agendamento.findMany({
+          where: {
+            paciente: { tenantId: user.tenant.id },
+            pacienteId: { in: [...carteirasPorPaciente.keys()] },
+            // Cancelado e falta não viram cobrança: não podem receber guia
+            status: { notIn: ["CANCELADO", "FALTOU"] },
+            data_hora: {
+              gte: parseInicioPeriodo(diasDoArquivo[0]),
+              lte: parseFimPeriodo(diasDoArquivo[diasDoArquivo.length - 1]),
+            },
+          },
+          select: { id: true, pacienteId: true, data_hora: true, senha_autorizacao: true, numero_guia: true },
+        });
+        for (const a of atendimentosDoPeriodo) {
+          const existente = atendimentosPorId.get(a.id);
+          atendimentosPorId.set(a.id, {
+            agendamentoId: a.id,
+            senha: existente?.senha ?? a.senha_autorizacao,
+            numero_guia: existente?.numero_guia ?? a.numero_guia,
+            carteiras: carteirasPorPaciente.get(a.pacienteId) ?? [],
+            dia: chaveDia(a.data_hora),
+          });
+        }
+      }
+    }
 
     // 3. Conciliar
-    const conc = conciliarGuias(demonstrativo.guias, atendimentos);
+    const conc = conciliarGuias(demonstrativo.guias, [...atendimentosPorId.values()]);
 
     // 4. Idempotência: remover importação anterior do mesmo demonstrativo
     if (demonstrativo.numero_demonstrativo) {
@@ -118,7 +193,7 @@ export async function POST(request: NextRequest) {
     const importacao = await prisma.demonstrativoImportacao.create({
       data: {
         tenantId: user.tenant.id,
-        convenioId: typeof convenioId === "string" && convenioId ? convenioId : null,
+        convenioId: convenioIdValido,
         nome_arquivo: file.name || "demonstrativo.xml",
         tipo_demonstrativo: demonstrativo.tipo_demonstrativo,
         numero_demonstrativo: demonstrativo.numero_demonstrativo,
@@ -156,55 +231,28 @@ export async function POST(request: NextRequest) {
       },
     });
 
-    // 6. Auto-criar Glosa para guias conciliadas com glosa (dedup por agendamento)
-    let glosasGeradas = 0;
-    const dataGlosa = demonstrativo.data_emissao ? new Date(demonstrativo.data_emissao) : new Date();
-    for (const g of conc.guias) {
-      if (g.status_conciliacao !== "CONCILIADO_GLOSA" || !g.agendamentoId) continue;
-      const jaExiste = await prisma.glosa.findFirst({
-        where: { tenantId: user.tenant.id, agendamentoId: g.agendamentoId },
-        select: { id: true },
-      });
-      if (jaExiste) continue;
+    // 6. Toda guia GLOSADA vira glosa no Detalhamento — casada ou não. A sem
+    //    atendimento fica marcada para vincular; nenhuma some dos números.
+    const sinc = await sincronizarGlosasDoDemonstrativo(prisma, {
+      tenantId: user.tenant.id,
+      demonstrativoId: importacao.id,
+      convenioId: convenioIdValido,
+      usuario: { id: user.id, nome: user.name || user.email },
+    });
+    const glosasGeradas = sinc.criadas;
 
-      const ag = await prisma.agendamento.findUnique({
-        where: { id: g.agendamentoId },
-        select: { paciente: { select: { convenioId: true } } },
-      });
-
-      await prisma.glosa.create({
-        data: {
-          tenantId: user.tenant.id,
-          agendamentoId: g.agendamentoId,
-          convenioId: ag?.paciente?.convenioId ?? null,
-          valor_cobrado: g.valor_informado > 0 ? g.valor_informado : g.valor_glosa,
-          valor_glosado: g.valor_glosa,
-          categoria: mapearCategoriaGlosa(g.codigo_glosa, g.descricao_glosa) as Prisma.GlosaCreateInput["categoria"],
-          codigo_glosa: g.codigo_glosa,
-          motivo: g.descricao_glosa || `Glosa importada do demonstrativo ${demonstrativo.numero_demonstrativo ?? ""}`.trim(),
-          data_glosa: dataGlosa,
-          status: "PENDENTE",
-          observacoes: `Gerada automaticamente pela conciliação do demonstrativo ${demonstrativo.operadora_nome ?? ""}.`,
-        },
-      });
-
-      await prisma.glosaHistorico.create({
-        data: {
-          glosaId: (await prisma.glosa.findFirstOrThrow({
-            where: { tenantId: user.tenant.id, agendamentoId: g.agendamentoId },
-            orderBy: { createdAt: "desc" }, select: { id: true },
-          })).id,
-          tenantId: user.tenant.id,
-          status_anterior: null,
-          status_novo: "PENDENTE",
-          titulo: "Glosa importada (conciliação)",
-          descricao: `Identificada na conciliação do demonstrativo ${demonstrativo.numero_demonstrativo ?? ""}.`,
-          usuario_nome: user.name || user.email,
-          usuario_id: user.id,
-        },
-      });
-      glosasGeradas++;
-    }
+    // 7. Status financeiro: guia casada → Conciliado; com glosa → Glosado
+    //    (só quem está Em aberto/DS — reimportar não desfaz correção manual)
+    const statusFin = await statusSemDerrubar(
+      { rota: "/api/glosas/demonstrativos", acao: "POST", tenantId: user.tenant.id, usuarioId: user.id },
+      () =>
+        statusPeloXml({
+          tenantId: user!.tenant!.id,
+          guias: conc.guias,
+          autor: { id: user!.id, nome: user!.name || user!.email },
+          descricao: `Demonstrativo ${demonstrativo.numero_demonstrativo ?? file.name ?? ""}`.trim(),
+        })
+    );
 
     return NextResponse.json({
       success: true,
@@ -216,8 +264,13 @@ export async function POST(request: NextRequest) {
         guias_conciliadas: conc.guias_conciliadas,
         guias_com_glosa: conc.guias_com_glosa,
         guias_nao_encontradas: conc.guias_nao_encontradas,
+        guias_ambiguas: conc.guias_ambiguas,
+        por_criterio: conc.por_criterio,
         glosas_geradas: glosasGeradas,
         valor_glosa_total: demonstrativo.valor_glosa_total,
+        status_financeiro: statusFin.ok
+          ? statusFin.valor
+          : { erro: `Os atendimentos não tiveram o status financeiro atualizado (ref ${statusFin.ref}).` },
       },
     }, { status: 201 });
   } catch (error) {

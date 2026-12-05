@@ -6,7 +6,7 @@ import ProtectedRoute from "@/components/ProtectedRoute";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { Button } from "@/components/ui/button";
 import { Skeleton } from "@/components/ui/skeleton";
-import { FileDown, FileText, Plus, LayoutDashboard, List, FileUp } from "lucide-react";
+import { FileDown, FileText, Plus, LayoutDashboard, List, ListFilter, FileUp } from "lucide-react";
 import { subDays, startOfDay, endOfDay } from "date-fns";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
@@ -19,11 +19,13 @@ import { UploadDemonstrativo } from "@/components/glosas/upload-demonstrativo";
 import { ListaDemonstrativos } from "@/components/glosas/lista-demonstrativos";
 import { ComparativoConciliacaoView } from "@/components/glosas/comparativo-conciliacao";
 import { ConciliacaoDetalhe } from "@/components/glosas/conciliacao-detalhe";
+import { AlertasGlosas } from "@/components/glosas/alertas-glosas";
 import type {
-  Glosa, GlosaListResponse, GlosaDashboard, GlosaFiltros, GlosaResumo, StatusGlosa,
+  Glosa, GlosaListResponse, GlosaDashboard, GlosaFiltros, GlosaResumo, StatusGlosa, SituacaoGlosa,
 } from "@/types/glosa";
+import { CATEGORIA_GLOSA_LABEL, SITUACAO_GLOSA_LABEL, STATUS_GLOSA_LABEL } from "@/types/glosa";
 import type { DemonstrativoResumo, ComparativoConciliacao } from "@/types/conciliacao";
-import { PageHeader } from "@/components/kit";
+import { PageHeader, Panel } from "@/components/kit";
 
 const TODOS_STATUS: StatusGlosa[] = ["PENDENTE", "EM_RECURSO", "RECUPERADA", "PARCIAL", "NEGADA", "ACATADA"];
 
@@ -69,6 +71,7 @@ function GlosasContent() {
   const [demonstrativoDetalheId, setDemonstrativoDetalheId] = useState<string | null>(null);
   const [exportandoCSV, setExportandoCSV] = useState(false);
   const [exportandoPDF, setExportandoPDF] = useState(false);
+  const [aba, setAba] = useState("dashboard");
 
   const breadcrumbs = [
     { label: "Dashboard", href: "/dashboard" },
@@ -104,6 +107,7 @@ function GlosasContent() {
     if (filtros.categoria) p.set("categoria", filtros.categoria);
     if (filtros.convenioId) p.set("convenioId", filtros.convenioId);
     if (filtros.pacienteBusca) p.set("busca", filtros.pacienteBusca);
+    if (filtros.situacao) p.set("situacao", filtros.situacao);
     return p;
   }, []);
 
@@ -156,6 +160,15 @@ function GlosasContent() {
   }, [user]);
 
   const handlePage = (pg: number) => { setPage(pg); buscar(filtrosAtivos, pg); };
+
+  // Atalho dos alertas: abre o Detalhamento já filtrado pela situação
+  const verSituacao = (situacao: SituacaoGlosa) => {
+    const f = { ...filtrosAtivos, situacao };
+    setFiltrosAtivos(f);
+    setPage(1);
+    buscar(f, 1);
+    setAba("lista");
+  };
 
   const carregarConciliacao = useCallback(async () => {
     if (!user) return;
@@ -218,7 +231,18 @@ function GlosasContent() {
     try {
       const r = await fetchTodas();
       const { exportarGlosasPDF } = await import("@/lib/export-glosas");
-      await exportarGlosasPDF(r.data, r.periodo, r.resumo);
+      // O PDF circula fora da tela: diz de que clínica e de que recorte veio
+      const f = filtrosAtivos;
+      const filtros = [
+        f.situacao ? `Situação: ${SITUACAO_GLOSA_LABEL[f.situacao]}` : "",
+        f.status.length > 0 && f.status.length < TODOS_STATUS.length
+          ? `Status: ${f.status.map((s) => STATUS_GLOSA_LABEL[s]).join(", ")}`
+          : "",
+        f.categoria ? `Categoria: ${CATEGORIA_GLOSA_LABEL[f.categoria]}` : "",
+        f.convenioId ? `Convênio: ${convenios.find((c) => c.id === f.convenioId)?.nome ?? ""}` : "",
+        f.pacienteBusca ? `Paciente: "${f.pacienteBusca}"` : "",
+      ];
+      await exportarGlosasPDF(r.data, r.periodo, r.resumo, { clinica: user?.tenant?.name, filtros });
     } catch { toast({ title: "Erro ao exportar PDF", variant: "destructive" }); }
     finally { setExportandoPDF(false); }
   };
@@ -245,7 +269,7 @@ function GlosasContent() {
           }
         />
 
-        <Tabs defaultValue="dashboard">
+        <Tabs value={aba} onValueChange={setAba}>
           <TabsList>
             <TabsTrigger value="dashboard" className="gap-2">
               <LayoutDashboard className="h-4 w-4" />Visão Geral
@@ -260,6 +284,7 @@ function GlosasContent() {
 
           {/* Tab Dashboard */}
           <TabsContent value="dashboard" className="space-y-6 mt-4">
+            {resumo.alertas && <AlertasGlosas alertas={resumo.alertas} onVer={verSituacao} />}
             {dashboardLoading ? (
               <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
                 {Array.from({ length: 6 }).map((_, i) => <Skeleton key={i} className="h-24 rounded-lg" />)}
@@ -271,21 +296,33 @@ function GlosasContent() {
 
           {/* Tab Lista */}
           <TabsContent value="lista" className="space-y-4 mt-4">
-            <FiltrosGlosas convenios={convenios} onFiltrar={handleFiltrar} loading={loading} />
+            <Panel icone={<ListFilter />} titulo="Filtros">
+              <FiltrosGlosas convenios={convenios} onFiltrar={handleFiltrar} loading={loading} situacaoAtual={filtrosAtivos.situacao ?? null} />
+            </Panel>
 
-            {loading ? (
-              <div className="space-y-2">{Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-12 rounded" />)}</div>
-            ) : (
-              <TabelaGlosas
-                glosas={glosas}
-                total={total}
-                page={page}
-                pageSize={50}
-                onPage={handlePage}
-                onDetalhe={(g) => setDetalheId(g.id)}
-                onExcluir={handleExcluir}
-              />
-            )}
+            <Panel
+              icone={<List />}
+              titulo="Glosas"
+              subtitulo={
+                filtrosAtivos.situacao
+                  ? `${total} ${total === 1 ? "glosa" : "glosas"} · ${SITUACAO_GLOSA_LABEL[filtrosAtivos.situacao]}`
+                  : `${total} ${total === 1 ? "glosa" : "glosas"} no período`
+              }
+            >
+              {loading ? (
+                <div className="space-y-2">{Array.from({ length: 5 }).map((_, i) => <Skeleton key={i} className="h-14 rounded-2xl" />)}</div>
+              ) : (
+                <TabelaGlosas
+                  glosas={glosas}
+                  total={total}
+                  page={page}
+                  pageSize={50}
+                  onPage={handlePage}
+                  onDetalhe={(g) => setDetalheId(g.id)}
+                  onExcluir={handleExcluir}
+                />
+              )}
+            </Panel>
           </TabsContent>
 
           {/* Tab Conciliação */}

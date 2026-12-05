@@ -3,64 +3,17 @@ import { prisma } from "@/lib/prisma";
 import { getAuthenticatedUser, hasPermission } from "@/lib/auth/server";
 import { calcularPrecoProcedimento } from "@/lib/preco-procedimento";
 import { parseInicioPeriodo, parseFimPeriodo } from "@/lib/datas-fuso";
-import type { Glosa, GlosaResumo } from "@/types/glosa";
+import type { GlosaAlertas, GlosaResumo } from "@/types/glosa";
+import { INCLUDE_GLOSA, montarGlosa } from "@/lib/glosas/montar";
+import { calcularPrazoRecurso, DIAS_ALERTA_PRAZO, PRAZO_RECURSO_PADRAO_DIAS } from "@/lib/glosas/prazo";
+import { fimDoDia, inicioDoDia } from "@/lib/datas-fuso";
 import { Prisma } from "@prisma/client";
 import { registrarErroApi } from "@/lib/erro-prisma";
+import { statusPelaGlosaRegistrada, statusSemDerrubar } from "@/lib/financeiro/mudar-status";
 
 function toNum(v: unknown): number {
   return Number(v ?? 0);
 }
-
-function buildGlosa(g: {
-  id: string; tenantId: string; agendamentoId: string; convenioId: string | null;
-  valor_cobrado: unknown; valor_glosado: unknown; valor_recuperado: unknown | null;
-  categoria: string; codigo_glosa: string | null; motivo: string; status: string;
-  data_glosa: Date; data_recurso: Date | null; data_resolucao: Date | null;
-  observacoes: string | null;
-  agendamento: {
-    data_hora: Date;
-    paciente: { id: string; nome: string } | null;
-    profissional: { id: string; nome: string } | null;
-    procedimento: { id: string; nome: string; codigo: string | null } | null;
-  };
-  convenio: { id: string; razao_social: string; nome_fantasia: string | null } | null;
-}): Glosa {
-  return {
-    id: g.id,
-    tenantId: g.tenantId,
-    agendamentoId: g.agendamentoId,
-    data_atendimento: g.agendamento.data_hora.toISOString(),
-    paciente: g.agendamento.paciente ?? { id: "", nome: "Desconhecido" },
-    profissional: g.agendamento.profissional,
-    procedimento: g.agendamento.procedimento,
-    convenio: g.convenio
-      ? { id: g.convenio.id, nome: g.convenio.nome_fantasia || g.convenio.razao_social }
-      : null,
-    valor_cobrado: toNum(g.valor_cobrado),
-    valor_glosado: toNum(g.valor_glosado),
-    valor_recuperado: g.valor_recuperado !== null ? toNum(g.valor_recuperado) : null,
-    categoria: g.categoria as Glosa["categoria"],
-    codigo_glosa: g.codigo_glosa,
-    motivo: g.motivo,
-    status: g.status as Glosa["status"],
-    data_glosa: g.data_glosa.toISOString(),
-    data_recurso: g.data_recurso?.toISOString() ?? null,
-    data_resolucao: g.data_resolucao?.toISOString() ?? null,
-    observacoes: g.observacoes,
-  };
-}
-
-const INCLUDE = {
-  agendamento: {
-    select: {
-      data_hora: true,
-      paciente: { select: { id: true, nome: true } },
-      profissional: { select: { id: true, nome: true } },
-      procedimento: { select: { id: true, nome: true, codigo: true } },
-    },
-  },
-  convenio: { select: { id: true, razao_social: true, nome_fantasia: true } },
-} satisfies Prisma.GlosaInclude;
 
 export async function GET(request: NextRequest) {
   try {
@@ -77,12 +30,17 @@ export async function GET(request: NextRequest) {
     const categoriaParam = searchParams.get("categoria");
     const convenioIdParam = searchParams.get("convenioId");
     const buscaParam = searchParams.get("busca") ?? "";
+    // Atalhos dos alertas: ignoram o período — o que importa é o prazo, não a data da glosa
+    const situacaoParam = searchParams.get("situacao");
+    const situacao = ["vencendo", "vencidas", "sem_vinculo"].includes(situacaoParam ?? "") ? situacaoParam : null;
+    const hoje = inicioDoDia();
+    const limiteAlerta = fimDoDia(new Date(Date.now() + DIAS_ALERTA_PRAZO * 86_400_000));
     const page = Math.max(1, parseInt(searchParams.get("page") ?? "1"));
     const pageSize = Math.min(200, Math.max(1, parseInt(searchParams.get("pageSize") ?? "50")));
 
     const where: Prisma.GlosaWhereInput = {
       tenantId: user.tenant.id,
-      ...(dataInicioParam && dataFimParam ? {
+      ...(!situacao && dataInicioParam && dataFimParam ? {
         data_glosa: {
           gte: parseInicioPeriodo(dataInicioParam),
           lte: parseFimPeriodo(dataFimParam),
@@ -92,16 +50,22 @@ export async function GET(request: NextRequest) {
       ...(categoriaParam ? { categoria: categoriaParam as Prisma.EnumCategoriaGlosaFilter["equals"] } : {}),
       ...(convenioIdParam ? { convenioId: convenioIdParam } : {}),
       ...(buscaParam ? {
-        agendamento: { paciente: { nome: { contains: buscaParam, mode: "insensitive" } } },
+        OR: [
+          { agendamento: { paciente: { nome: { contains: buscaParam, mode: "insensitive" } } } },
+          { paciente: { nome: { contains: buscaParam, mode: "insensitive" } } },
+        ],
       } : {}),
+      ...(situacao === "vencendo" ? { status: "PENDENTE", prazo_recurso: { gte: hoje, lte: limiteAlerta } } : {}),
+      ...(situacao === "vencidas" ? { status: "PENDENTE", prazo_recurso: { lt: hoje } } : {}),
+      ...(situacao === "sem_vinculo" ? { agendamentoId: null, status: { in: ["PENDENTE", "EM_RECURSO"] } } : {}),
     };
 
     const [total, glosas] = await Promise.all([
       prisma.glosa.count({ where }),
       prisma.glosa.findMany({
         where,
-        include: INCLUDE,
-        orderBy: { data_glosa: "desc" },
+        include: INCLUDE_GLOSA,
+        orderBy: situacao ? { prazo_recurso: "asc" } : { data_glosa: "desc" },
         skip: (page - 1) * pageSize,
         take: pageSize,
       }),
@@ -184,6 +148,22 @@ export async function GET(request: NextRequest) {
       }
     }
 
+    // Alertas da clínica inteira (sem filtro): pendente vencendo/vencida e sem vínculo
+    const abertas = await prisma.glosa.findMany({
+      where: { tenantId: user.tenant.id, status: { in: ["PENDENTE", "EM_RECURSO"] } },
+      select: { status: true, prazo_recurso: true, agendamentoId: true, valor_glosado: true },
+    });
+    const alertas: GlosaAlertas = {
+      vencidas_qtd: 0, vencidas_valor: 0, vencendo_qtd: 0, vencendo_valor: 0, sem_vinculo_qtd: 0, sem_vinculo_valor: 0,
+    };
+    for (const g of abertas) {
+      const v = toNum(g.valor_glosado);
+      if (!g.agendamentoId) { alertas.sem_vinculo_qtd++; alertas.sem_vinculo_valor += v; }
+      if (g.status !== "PENDENTE" || !g.prazo_recurso) continue;
+      if (g.prazo_recurso < hoje) { alertas.vencidas_qtd++; alertas.vencidas_valor += v; }
+      else if (g.prazo_recurso <= limiteAlerta) { alertas.vencendo_qtd++; alertas.vencendo_valor += v; }
+    }
+
     const resumo: GlosaResumo = {
       total_glosas: total,
       valor_glosado_total: valorGlosado,
@@ -192,11 +172,12 @@ export async function GET(request: NextRequest) {
       pendentes,
       taxa_recuperacao: resolvidoGlosado > 0 ? resolvidoRecuperado / resolvidoGlosado : 0,
       taxa_glosa: valorFaturado > 0 ? valorGlosado / valorFaturado : 0,
+      alertas,
     };
 
     return NextResponse.json({
       success: true,
-      data: glosas.map(buildGlosa),
+      data: glosas.map((g) => montarGlosa(g)),
       total,
       page,
       pageSize,
@@ -242,7 +223,7 @@ export async function POST(request: NextRequest) {
     // Verificar que o agendamento pertence ao tenant
     const agendamento = await prisma.agendamento.findFirst({
       where: { id: agendamentoId, paciente: { tenantId: user.tenant.id } },
-      select: { id: true, paciente: { select: { convenioId: true } } },
+      select: { id: true, pacienteId: true, paciente: { select: { convenioId: true, convenio: { select: { prazo_recurso_dias: true } } } } },
     });
     if (!agendamento)
       return NextResponse.json({ success: false, error: "Agendamento não encontrado" }, { status: 404 });
@@ -251,7 +232,12 @@ export async function POST(request: NextRequest) {
       data: {
         tenantId: user.tenant.id,
         agendamentoId,
+        pacienteId: agendamento.pacienteId,
         convenioId: agendamento.paciente?.convenioId ?? null,
+        prazo_recurso: calcularPrazoRecurso(
+          new Date(data_glosa),
+          agendamento.paciente?.convenio?.prazo_recurso_dias ?? PRAZO_RECURSO_PADRAO_DIAS
+        ),
         valor_cobrado,
         valor_glosado,
         categoria: categoria as Prisma.GlosaCreateInput["categoria"],
@@ -260,7 +246,7 @@ export async function POST(request: NextRequest) {
         data_glosa: new Date(data_glosa),
         observacoes: observacoes ?? null,
       },
-      include: INCLUDE,
+      include: INCLUDE_GLOSA,
     });
 
     await prisma.glosaHistorico.create({
@@ -276,7 +262,26 @@ export async function POST(request: NextRequest) {
       },
     });
 
-    return NextResponse.json({ success: true, data: buildGlosa(glosa) }, { status: 201 });
+    // Glosa registrada no atendimento → Glosado
+    const statusFin = await statusSemDerrubar(
+      { rota: "/api/glosas", acao: "POST", tenantId: user.tenant.id, usuarioId: user.id },
+      () =>
+        statusPelaGlosaRegistrada({
+          tenantId: user.tenant!.id,
+          agendamentoId: agendamento.id,
+          autor: { id: user.id, nome: user.name || user.email },
+          observacao: "Glosa registrada manualmente",
+        })
+    );
+
+    return NextResponse.json(
+      {
+        success: true,
+        data: montarGlosa(glosa),
+        ...(statusFin.ok ? {} : { aviso: `O status financeiro do atendimento não foi atualizado (ref ${statusFin.ref}).` }),
+      },
+      { status: 201 }
+    );
   } catch (error) {
     const { ref, classificacao } = registrarErroApi({ rota: "/api/glosas", acao: "POST" }, error);
     return NextResponse.json(

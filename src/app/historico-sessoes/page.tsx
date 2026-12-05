@@ -378,6 +378,12 @@ function HistoricoSessoesPageContent() {
   const sessoesDaPagina = filteredSessoes.slice(inicioPagina, inicioPagina + POR_PAGINA);
 
   const abrirDetalhes = (sessao: Sessao) => {
+    // Avaliação tem tela própria de resultado, com gráficos por nível e
+    // atividade (AVA-03) — não cabe no modal
+    if (sessao.tipo === "AVALIACAO") {
+      router.push(`/historico-sessoes/avaliacao/${sessao.id}`);
+      return;
+    }
     setSessaoDetalhes(null);
     setDetalhesAberto(true);
     fetchSessaoDetalhes(sessao.id, sessao.tipo);
@@ -436,32 +442,6 @@ function HistoricoSessoesPageContent() {
     return { totalInstrucoes, avancaram, regrediram, percentAcerto, totalTentativas, tentativasCorretas };
   };
 
-  // Calcular estatísticas de uma sessão de AVALIAÇÃO
-  const calcularEstatisticasAvaliacao = (sessao: Sessao) => {
-    if (!sessao.respostas || sessao.respostas.length === 0) {
-      return { media: 0, respondidas: 0, total: 0, naoAplicavel: 0 };
-    }
-
-    const total = sessao.respostas.length;
-    const respostasValidas = sessao.respostas.filter(
-      (r: any) => r.pontuacao !== null && r.pontuacao !== -1
-    );
-    const naoAplicavel = sessao.respostas.filter(
-      (r: any) => r.pontuacao === -1
-    ).length;
-
-    const somaPontuacoes = respostasValidas.reduce(
-      (acc: number, r: any) => acc + (r.pontuacao || 0),
-      0
-    );
-    const media = respostasValidas.length > 0 ? somaPontuacoes / respostasValidas.length : 0;
-    const respondidas = sessao.respostas.filter(
-      (r: any) => r.pontuacao !== null
-    ).length;
-
-    return { media: media.toFixed(1), respondidas, total, naoAplicavel };
-  };
-
   // Traduzir tipo
   const traduzirTipo = (tipo: string) => {
     const tipos: Record<string, string> = {
@@ -505,10 +485,6 @@ function HistoricoSessoesPageContent() {
   };
 
   const est = sessaoDetalhes?.tipo === "CURRICULUM" ? calcularEstatisticasCurriculum(sessaoDetalhes) : null;
-  const estAv =
-    sessaoDetalhes?.tipo === "AVALIACAO" && sessaoDetalhes.respostas?.length
-      ? calcularEstatisticasAvaliacao(sessaoDetalhes)
-      : null;
 
   return (
     <MainLayout breadcrumbs={breadcrumbs}>
@@ -700,8 +676,12 @@ function HistoricoSessoesPageContent() {
                             )}
                             <button
                               type="button"
-                              aria-label={`Ver detalhes da sessão de ${sessao.paciente.nome}`}
-                              title="Ver detalhes"
+                              aria-label={
+                                sessao.tipo === "AVALIACAO"
+                                  ? `Ver resultado da avaliação de ${sessao.paciente.nome}`
+                                  : `Ver detalhes da sessão de ${sessao.paciente.nome}`
+                              }
+                              title={sessao.tipo === "AVALIACAO" ? "Ver resultado e gráficos" : "Ver detalhes"}
                               onClick={() => abrirDetalhes(sessao)}
                               className="grid size-9 place-items-center rounded-full bg-surface text-ink-2 shadow-[0_1px_2px_rgba(15,27,61,0.06)] transition hover:text-brand focus-visible:ring-4 focus-visible:ring-brand-ring focus-visible:outline-none"
                             >
@@ -832,93 +812,6 @@ function HistoricoSessoesPageContent() {
                   </div>
                 </div>
               )}
-
-              {/* Resumo do Desempenho — avaliação */}
-              {estAv && sessaoDetalhes.respostas && (
-                <div className="space-y-2">
-                  <Rotulo>Resumo do Desempenho</Rotulo>
-                  <div className="grid grid-cols-2 gap-2 rounded-2xl bg-[linear-gradient(115deg,var(--kpi-mint-from)_0%,var(--kpi-blue-to)_100%)] p-2 sm:grid-cols-4">
-                    <NumeroResumo valor={`${estAv.media}%`} rotulo="Média Geral" apoio="(pontuação)" cor="text-brand" />
-                    <NumeroResumo valor={estAv.respondidas} rotulo="Respondidas" apoio={`(de ${estAv.total})`} cor="text-success-ink" />
-                    <NumeroResumo valor={estAv.naoAplicavel} rotulo="N/A" apoio="(não aplicável)" cor="text-warning-ink" />
-                    <NumeroResumo valor={estAv.total} rotulo="Total" apoio="tarefas" cor="text-violet-ink" />
-                  </div>
-
-                  <div className="rounded-2xl bg-surface-muted p-4">
-                    <p className="mb-3 text-sm font-semibold text-ink">Distribuição de Pontuações</p>
-                    <div className="space-y-2">
-                      {[100, 75, 50, 25, 0, -1].map((pontuacao) => {
-                        const count = sessaoDetalhes.respostas!.filter((r: any) => r.pontuacao === pontuacao).length;
-                        const percentage = (count / sessaoDetalhes.respostas!.length) * 100;
-                        const cor =
-                          pontuacao === 100
-                            ? "bg-success"
-                            : pontuacao === 75
-                              ? "bg-brand"
-                              : pontuacao === 50 || pontuacao === 25
-                                ? "bg-warning"
-                                : pontuacao === 0
-                                  ? "bg-danger"
-                                  : "bg-ink-4";
-                        return (
-                          <div key={pontuacao} className="flex items-center gap-3">
-                            <span className="tabular w-12 text-xs font-medium text-ink-2">
-                              {pontuacao === -1 ? "N/A" : `${pontuacao}%`}
-                            </span>
-                            <div className="h-2.5 flex-1 overflow-hidden rounded-full bg-surface">
-                              <div className={`h-full rounded-full ${cor}`} style={{ width: `${percentage}%` }} />
-                            </div>
-                            <span className="tabular w-16 text-right text-xs text-ink-3">
-                              {count} ({percentage.toFixed(0)}%)
-                            </span>
-                          </div>
-                        );
-                      })}
-                    </div>
-                  </div>
-                </div>
-              )}
-
-              {/* Respostas das tarefas — avaliação */}
-              {sessaoDetalhes.tipo === "AVALIACAO" &&
-                sessaoDetalhes.respostas &&
-                sessaoDetalhes.respostas.length > 0 && (
-                  <div className="space-y-2">
-                    <Rotulo>Respostas das Tarefas</Rotulo>
-                    <ul className="space-y-2">
-                      {sessaoDetalhes.respostas.map((resposta: any) => (
-                        <li key={resposta.id} className="rounded-2xl bg-surface-muted p-4">
-                          <div className="flex items-start gap-3">
-                            <span className="tabular grid size-7 shrink-0 place-items-center rounded-full bg-surface text-xs font-semibold text-ink-2">
-                              {resposta.tarefa.ordem}
-                            </span>
-                            <div className="min-w-0 flex-1 space-y-1.5">
-                              <p className="text-sm font-medium text-ink">{resposta.tarefa.pergunta}</p>
-                              <StatusPill
-                                tom={
-                                  resposta.pontuacao === null
-                                    ? "neutral"
-                                    : resposta.pontuacao === -1
-                                      ? "warning"
-                                      : "info"
-                                }
-                              >
-                                {resposta.pontuacao === -1
-                                  ? "N/A"
-                                  : resposta.pontuacao !== null
-                                    ? `${resposta.pontuacao}%`
-                                    : "Não respondida"}
-                              </StatusPill>
-                              {resposta.observacao && (
-                                <p className="text-xs text-ink-3">Obs: {resposta.observacao}</p>
-                              )}
-                            </div>
-                          </div>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
-                )}
 
               {/* Instruções da sessão — plano terapêutico */}
               {sessaoDetalhes.tipo === "CURRICULUM" &&

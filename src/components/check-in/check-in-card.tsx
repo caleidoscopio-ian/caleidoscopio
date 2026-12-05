@@ -22,6 +22,7 @@ export interface CheckInActionOpts {
   motivo?: string;
   senha_autorizacao?: string;
   numero_guia?: string;
+  senha_nao_aplica?: boolean;
 }
 
 const ACAO_ICONS: Record<CheckInAction, React.ComponentType<{ className?: string }>> = {
@@ -187,6 +188,9 @@ export function CheckInCard({ agendamento, canEdit, onAction }: CheckInCardProps
                       </Button>
                     );
                   }
+                  // "Iniciar" só com o paciente presente: confirmar presença por
+                  // telefone não basta, o check-in precisa ter sido feito
+                  const aguardandoCheckin = acao === "iniciar" && !agendamento.hora_chegada;
                   return (
                     <Button
                       key={acao}
@@ -194,7 +198,8 @@ export function CheckInCard({ agendamento, canEdit, onAction }: CheckInCardProps
                       variant={ACAO_VARIANT[acao]}
                       className="h-7 text-xs px-2"
                       onClick={() => handleAction(acao)}
-                      disabled={!!loading}
+                      disabled={!!loading || aguardandoCheckin}
+                      title={aguardandoCheckin ? "Aguardando check-in" : undefined}
                     >
                       {loading === acao
                         ? <Loader2 className="h-3 w-3 animate-spin" />
@@ -220,8 +225,12 @@ export function CheckInCard({ agendamento, canEdit, onAction }: CheckInCardProps
         agendamento={agendamento}
         open={senhaOpen}
         onOpenChange={setSenhaOpen}
-        onConfirm={async (senha, numeroGuia) => {
-          await handleAction("checkin", { senha_autorizacao: senha, numero_guia: numeroGuia });
+        onConfirm={async (senha, numeroGuia, senhaNaoAplica) => {
+          await handleAction("checkin", {
+            senha_autorizacao: senha,
+            numero_guia: numeroGuia,
+            senha_nao_aplica: senhaNaoAplica,
+          });
         }}
       />
     </>

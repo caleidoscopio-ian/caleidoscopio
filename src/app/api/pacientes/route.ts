@@ -2,9 +2,11 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getAuthenticatedUser, hasPermission, isAdminUser } from "@/lib/auth/server";
+import { escopoPacientesSessao, filtroPacientesDoEscopo } from "@/lib/pacientes-da-agenda";
 import { isValidCPF } from "@/lib/masks";
 import { Sexo, ParentescoResponsavel } from "@prisma/client";
 import { registrarErroApi } from "@/lib/erro-prisma";
+import { ErroCodigoSap, lerCodigosSap } from "@/lib/sap/codigos";
 
 const UUID_RE = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i
 function isValidUuid(v: unknown): v is string {
@@ -136,6 +138,14 @@ export async function GET(request: NextRequest) {
       where.OR = [{ filialId: filialFiltro }, { filialId: null }];
     }
 
+    // Iniciar Sessão (SES-01): terapeuta vê só os pacientes da própria agenda.
+    // As demais telas continuam com a lista completa.
+    const paraSessao = searchParams.get("paraSessao") === "1";
+    const escopoSessao = paraSessao ? await escopoPacientesSessao(user) : null;
+    if (escopoSessao) {
+      Object.assign(where, filtroPacientesDoEscopo(escopoSessao));
+    }
+
     // Buscar pacientes APENAS da clínica do usuário (isolamento multi-tenant)
     const pacientes = await prisma.paciente.findMany({
       where,
@@ -162,6 +172,8 @@ export async function GET(request: NextRequest) {
         plano_saude: true,
         convenioId: true,
         matricula: true,
+        codigo_externo_1: true,
+        codigo_externo_2: true,
         cor_agenda: true,
         profissionalId: true,
         filialId: true,
@@ -234,6 +246,8 @@ export async function GET(request: NextRequest) {
       convenioId: paciente.convenioId ?? null,
       convenio: paciente.convenio ?? null,
       healthInsuranceNumber: paciente.matricula,
+      codigo_externo_1: paciente.codigo_externo_1,
+      codigo_externo_2: paciente.codigo_externo_2,
       profissionalId: paciente.profissionalId,
       filialId: paciente.filialId,
       filial: paciente.filial ?? null,
@@ -254,6 +268,13 @@ export async function GET(request: NextRequest) {
       success: true,
       data: pacientesFormatados,
       total: pacientesFormatados.length,
+      ...(escopoSessao && {
+        escopoSessao: escopoSessao.restrito
+          ? escopoSessao.profissionalId
+            ? "agenda"
+            : "sem-profissional"
+          : "todos",
+      }),
       tenant: {
         id: user.tenant.id,
         name: user.tenant.name,
@@ -422,6 +443,27 @@ export async function POST(request: NextRequest) {
     );
     console.log(`🔗 Vinculando ao profissional: ${profissionalId || "NENHUM"}`);
 
+    // Códigos SAP (Módulo 30) — opcionais; o de cliente não repete na clínica
+    let codigosSap: Partial<Record<"codigo_externo_1" | "codigo_externo_2", string | null>>;
+    try {
+      codigosSap = lerCodigosSap(body, { codigo_externo_1: "Código Externo 1", codigo_externo_2: "Código Externo 2" });
+    } catch (e) {
+      if (e instanceof ErroCodigoSap) return NextResponse.json({ error: e.message }, { status: 400 });
+      throw e;
+    }
+    if (codigosSap.codigo_externo_1) {
+      const emUso = await prisma.paciente.findFirst({
+        where: { tenantId: user.tenant.id, ativo: true, codigo_externo_1: codigosSap.codigo_externo_1, },
+        select: { nome: true },
+      });
+      if (emUso) {
+        return NextResponse.json(
+          { error: `O Código Externo 1 "${codigosSap.codigo_externo_1}" já está no cadastro de ${emUso.nome}` },
+          { status: 409 }
+        );
+      }
+    }
+
     // Deriva campos legados a partir das novas listas (fallback pro valor enviado direto, se houver)
     const responsavelLegado = derivarResponsavelLegado(responsaveis);
     const convenioLegado = derivarConvenioLegado(convenios);
@@ -453,6 +495,7 @@ export async function POST(request: NextRequest) {
         matricula: convenios !== undefined ? convenioLegado.matricula : healthInsuranceNumber,
         profissionalId: isValidUuid(profissionalId) ? profissionalId : null,
         filialId: filialIdToSave,
+        ...codigosSap,
         ativo: true,
         responsaveis: responsaveis && responsaveis.length > 0
           ? {
@@ -518,6 +561,8 @@ export async function POST(request: NextRequest) {
       convenioId: newPatient.convenioId ?? null,
       convenio: newPatient.convenio ?? null,
       healthInsuranceNumber: newPatient.matricula,
+      codigo_externo_1: newPatient.codigo_externo_1,
+      codigo_externo_2: newPatient.codigo_externo_2,
       profissionalId: newPatient.profissionalId,
       profissional: newPatient.profissional
         ? { id: newPatient.profissional.id, nome: newPatient.profissional.nome, especialidade: newPatient.profissional.especialidade }
@@ -698,6 +743,27 @@ export async function PUT(request: NextRequest) {
       }
     }
 
+    // Códigos SAP (Módulo 30) — opcionais; o de cliente não repete na clínica
+    let codigosSap: Partial<Record<"codigo_externo_1" | "codigo_externo_2", string | null>>;
+    try {
+      codigosSap = lerCodigosSap(body, { codigo_externo_1: "Código Externo 1", codigo_externo_2: "Código Externo 2" });
+    } catch (e) {
+      if (e instanceof ErroCodigoSap) return NextResponse.json({ error: e.message }, { status: 400 });
+      throw e;
+    }
+    if (codigosSap.codigo_externo_1) {
+      const emUso = await prisma.paciente.findFirst({
+        where: { tenantId: user.tenant.id, ativo: true, codigo_externo_1: codigosSap.codigo_externo_1, id: { not: id }, },
+        select: { nome: true },
+      });
+      if (emUso) {
+        return NextResponse.json(
+          { error: `O Código Externo 1 "${codigosSap.codigo_externo_1}" já está no cadastro de ${emUso.nome}` },
+          { status: 409 }
+        );
+      }
+    }
+
     console.log(
       `✏️ Atualizando paciente "${existingPatient.nome}" na clínica "${user.tenant.name}"`
     );
@@ -781,6 +847,7 @@ export async function PUT(request: NextRequest) {
           ...(profissionalId !== undefined ? { profissionalId: profissionalId || null } : {}),
           // Atualiza filialId apenas se enviado explicitamente
           ...(filialIdBody !== undefined ? { filialId: filialIdBody || null } : {}),
+          ...codigosSap,
         },
         include: {
           convenio: { select: { id: true, razao_social: true, nome_fantasia: true } },
@@ -818,6 +885,8 @@ export async function PUT(request: NextRequest) {
       convenioId: updatedPatient.convenioId ?? null,
       convenio: updatedPatient.convenio ?? null,
       healthInsuranceNumber: updatedPatient.matricula,
+      codigo_externo_1: updatedPatient.codigo_externo_1,
+      codigo_externo_2: updatedPatient.codigo_externo_2,
       profissionalId: updatedPatient.profissionalId ?? null,
       profissional: updatedPatient.profissional
         ? { id: updatedPatient.profissional.id, nome: updatedPatient.profissional.nome, especialidade: updatedPatient.profissional.especialidade }

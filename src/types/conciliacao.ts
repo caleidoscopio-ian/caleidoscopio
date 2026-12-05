@@ -1,15 +1,18 @@
-export type StatusConciliacao = "CONCILIADO" | "CONCILIADO_GLOSA" | "NAO_ENCONTRADO";
+export type StatusConciliacao = "CONCILIADO" | "CONCILIADO_GLOSA" | "NAO_ENCONTRADO" | "REVISAR";
 
 export const STATUS_CONCILIACAO_LABEL: Record<StatusConciliacao, string> = {
   CONCILIADO:       "Conciliado",
   CONCILIADO_GLOSA: "Conciliado c/ glosa",
   NAO_ENCONTRADO:   "Não encontrado",
+  REVISAR:          "Revisar",
 };
 
 export const STATUS_CONCILIACAO_BADGE: Record<StatusConciliacao, string> = {
   CONCILIADO:       "bg-success-soft text-success-ink",
   CONCILIADO_GLOSA: "bg-warning-soft text-warning-ink",
   NAO_ENCONTRADO:   "bg-danger-soft text-danger-ink",
+  // Mais de um atendimento possível: pede decisão humana, não é erro
+  REVISAR:          "bg-violet-soft text-violet-ink",
 };
 
 export interface DemonstrativoResumo {

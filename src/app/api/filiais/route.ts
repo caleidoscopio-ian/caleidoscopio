@@ -3,6 +3,8 @@ import { prisma } from '@/lib/prisma'
 import { getAuthenticatedUser, hasPermission } from '@/lib/auth/server'
 import { isValidCNPJ } from '@/lib/masks'
 import { registrarErroApi } from "@/lib/erro-prisma";
+import { ErroCodigoSap, lerBplSap, lerCodigosSap } from "@/lib/sap/codigos";
+import { garantirMatriz } from "@/lib/filial-matriz";
 
 export async function GET(request: NextRequest) {
   try {
@@ -14,6 +16,8 @@ export async function GET(request: NextRequest) {
     const { searchParams } = new URL(request.url)
     const search = searchParams.get('search') || ''
     const apenasAtivas = searchParams.get('ativas') === 'true'
+
+    await garantirMatriz(user.tenant.id)
 
     const filiais = await prisma.filial.findMany({
       where: {
@@ -32,7 +36,7 @@ export async function GET(request: NextRequest) {
           },
         },
       },
-      orderBy: { nome: 'asc' },
+      orderBy: [{ matriz: 'desc' }, { nome: 'asc' }],
     })
 
     return NextResponse.json({ success: true, data: filiais, total: filiais.length })
@@ -85,9 +89,28 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    // Integração SAP (Módulo 30) — opcionais. PODEM repetir entre filiais:
+    // duas unidades podem faturar pela mesma filial do SAP (pergunta 3).
+    let camposSap: Record<string, string | number | null>
+    try {
+      const bpl = lerBplSap(body.sap_bpl_id)
+      camposSap = {
+        ...lerCodigosSap(body, {
+          sap_centro_custo: 'Centro de custo SAP',
+          sap_centro_custo_2: 'Centro de custo SAP 2',
+          sap_projeto: 'Projeto SAP',
+        }),
+        ...(bpl !== undefined ? { sap_bpl_id: bpl } : {}),
+      }
+    } catch (e) {
+      if (e instanceof ErroCodigoSap) return NextResponse.json({ success: false, error: e.message }, { status: 400 })
+      throw e
+    }
+
     const filial = await prisma.filial.create({
       data: {
         tenantId: user.tenant.id,
+        ...camposSap,
         nome: nome.trim(),
         razao_social: razao_social?.trim() || null,
         cnpj: cnpj ? cnpj.replace(/\D/g, '') : null,
@@ -143,6 +166,12 @@ export async function PUT(request: NextRequest) {
 
     const existente = await prisma.filial.findFirst({ where: { id, tenantId: user.tenant.id } })
     if (!existente) return NextResponse.json({ success: false, error: 'Filial não encontrada' }, { status: 404 })
+    if (existente.matriz && ativo === false) {
+      return NextResponse.json(
+        { success: false, error: 'A matriz não pode ser desativada. Defina outra filial como matriz antes.' },
+        { status: 400 }
+      )
+    }
 
     // Verificar nome único (excluindo a própria filial)
     const conflito = await prisma.filial.findFirst({
@@ -159,9 +188,28 @@ export async function PUT(request: NextRequest) {
       if (cnpjConflito) return NextResponse.json({ success: false, error: 'Já existe uma filial com este CNPJ' }, { status: 409 })
     }
 
+    // Integração SAP (Módulo 30) — opcionais. PODEM repetir entre filiais:
+    // duas unidades podem faturar pela mesma filial do SAP (pergunta 3).
+    let camposSap: Record<string, string | number | null>
+    try {
+      const bpl = lerBplSap(body.sap_bpl_id)
+      camposSap = {
+        ...lerCodigosSap(body, {
+          sap_centro_custo: 'Centro de custo SAP',
+          sap_centro_custo_2: 'Centro de custo SAP 2',
+          sap_projeto: 'Projeto SAP',
+        }),
+        ...(bpl !== undefined ? { sap_bpl_id: bpl } : {}),
+      }
+    } catch (e) {
+      if (e instanceof ErroCodigoSap) return NextResponse.json({ success: false, error: e.message }, { status: 400 })
+      throw e
+    }
+
     const filial = await prisma.filial.update({
       where: { id },
       data: {
+        ...camposSap,
         nome: nome.trim(),
         razao_social: razao_social?.trim() || null,
         cnpj: cnpj ? cnpj.replace(/\D/g, '') : null,
@@ -210,6 +258,12 @@ export async function DELETE(request: NextRequest) {
       include: { _count: { select: { salas: true, pacientes: true } } },
     })
     if (!filial) return NextResponse.json({ success: false, error: 'Filial não encontrada' }, { status: 404 })
+    if (filial.matriz) {
+      return NextResponse.json(
+        { success: false, error: 'A matriz não pode ser excluída. Defina outra filial como matriz antes.' },
+        { status: 400 }
+      )
+    }
 
     // Soft delete — desativar em vez de apagar se tiver dados vinculados
     if (filial._count.salas > 0 || filial._count.pacientes > 0) {

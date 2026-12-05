@@ -122,7 +122,7 @@ export default function DesignSystemPage() {
   const noite = montado && resolvedTheme === "dark";
 
   // A casca é a de verdade (`CascaV2`), não uma cópia: é o que permite
-  // conferir sidebar, topbar e o container de 1480px sem o Sistema 1 no ar.
+  // conferir sidebar, topbar e a largura do conteúdo sem o Sistema 1 no ar.
   return (
     <SidebarProvider>
       <CascaV2>

@@ -6,18 +6,20 @@ interface ToastProps {
   variant?: 'default' | 'destructive'
 }
 
-export function useToast() {
-  const toast = ({ title, description, variant = 'default' }: ToastProps) => {
-    if (variant === 'destructive') {
-      sonnerToast.error(title, {
-        description
-      })
-    } else {
-      sonnerToast.success(title, {
-        description
-      })
-    }
+// Fora do hook de propósito: a mesma função em todo render. Criada dentro do
+// hook, ela mudava a cada render — e quem a colocava nas dependências de um
+// useEffect (como o lint pede) entrava em loop: busca → setState → render →
+// toast novo → efeito de novo. Cada volta validava o token no Sistema 1.
+const toast = ({ title, description, variant = 'default' }: ToastProps) => {
+  if (variant === 'destructive') {
+    sonnerToast.error(title, { description })
+  } else {
+    sonnerToast.success(title, { description })
   }
+}
 
-  return { toast }
+const RETORNO = { toast } as const
+
+export function useToast() {
+  return RETORNO
 }

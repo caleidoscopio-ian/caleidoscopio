@@ -3,6 +3,7 @@ import { prisma } from "@/lib/prisma";
 import { getAuthenticatedUser, hasPermission } from "@/lib/auth/server";
 import { Prisma } from "@prisma/client";
 import { registrarErroApi } from "@/lib/erro-prisma";
+import { glosaResolvida, statusPelaGlosaResolvida, statusSemDerrubar } from "@/lib/financeiro/mudar-status";
 
 interface RouteParams { params: Promise<{ id: string }> }
 
@@ -43,7 +44,7 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
     const { id } = await params;
     const glosa = await prisma.glosa.findFirst({
       where: { id, tenantId: user.tenant.id },
-      select: { id: true, status: true, valor_glosado: true },
+      select: { id: true, status: true, valor_glosado: true, agendamentoId: true },
     });
     if (!glosa) return NextResponse.json({ success: false, error: "Glosa não encontrada" }, { status: 404 });
 
@@ -101,7 +102,24 @@ export async function PATCH(request: NextRequest, { params }: RouteParams) {
       },
     });
 
-    return NextResponse.json({ success: true, data: updated });
+    // Recuperada ou acatada → atendimento Conciliado (quando todas as glosas dele estão resolvidas)
+    let aviso: string | undefined;
+    if (glosa.agendamentoId && glosaResolvida(String(statusNovo))) {
+      const agendamentoId = glosa.agendamentoId;
+      const statusFin = await statusSemDerrubar(
+        { rota: "/api/glosas/[id]/recurso", acao: "PATCH", tenantId: user.tenant.id, usuarioId: user.id },
+        () =>
+          statusPelaGlosaResolvida({
+            tenantId: user.tenant!.id,
+            agendamentoId,
+            autor: { id: user.id, nome: user.name || user.email },
+            observacao: TITULO_ACAO[acao],
+          })
+      );
+      if (!statusFin.ok) aviso = `O status financeiro do atendimento não foi atualizado (ref ${statusFin.ref}).`;
+    }
+
+    return NextResponse.json({ success: true, data: updated, ...(aviso ? { aviso } : {}) });
   } catch (error) {
     const { ref, classificacao } = registrarErroApi({ rota: "/api/glosas/[id]/recurso", acao: "PATCH" }, error);
     return NextResponse.json(

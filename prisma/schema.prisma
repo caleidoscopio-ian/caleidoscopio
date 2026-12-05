@@ -8,33 +8,34 @@ datasource db {
 }
 
 model agendamento {
-  id              String            @id @default(uuid())
-  pacienteId      String
-  profissionalId  String
-  salaId          String            // Agora obrigatório
-  procedimentoId  String?           // Procedimento (futuro CRUD)
-  data_hora       DateTime          // Horário de início
-  horario_fim     DateTime          // Horário de fim
-  duracao_minutos Int?              // Campo legado, calculado automaticamente para compatibilidade
-  sala            String?           // Campo antigo, manter por compatibilidade
-  status          StatusAgendamento @default(AGENDADO)
-  observacoes     String?
+  id                String            @id @default(uuid())
+  pacienteId        String
+  profissionalId    String
+  salaId            String // Agora obrigatório
+  procedimentoId    String? // Procedimento (futuro CRUD)
+  data_hora         DateTime // Horário de início
+  horario_fim       DateTime // Horário de fim
+  duracao_minutos   Int? // Campo legado, calculado automaticamente para compatibilidade
+  sala              String? // Campo antigo, manter por compatibilidade
+  status            StatusAgendamento @default(AGENDADO)
+  observacoes       String?
   // Check-in / fluxo operacional
-  confirmado_em   DateTime?
-  confirmado_por  String?
-  hora_chegada    DateTime?
-  checkin_por     String?
-  hora_inicio_real DateTime?
-  hora_fim_real   DateTime?
-  motivo_falta    String?
+  confirmado_em     DateTime?
+  confirmado_por    String?
+  hora_chegada      DateTime?
+  checkin_por       String?
+  hora_inicio_real  DateTime?
+  hora_fim_real     DateTime?
+  motivo_falta      String?
   // Identificadores de faturamento TISS (capturados no check-in)
-  senha_autorizacao String?         // senha de autorização do convênio (chave de conciliação)
-  numero_guia       String?         // número da guia do prestador
-  serieId         String?           // Agrupa agendamentos criados na mesma recorrência (null = avulso)
+  senha_autorizacao String? // senha de autorização do convênio (chave de conciliação)
+  numero_guia       String? // número da guia do prestador
+  senha_nao_aplica  Boolean           @default(false) // check-in feito sem senha de propósito (particular / sem autorização)
+  serieId           String? // Agrupa agendamentos criados na mesma recorrência (null = avulso)
   // Valor combinado no ato do agendamento quando o paciente é particular.
   // Paciente com convênio tira o valor da tabela do convênio; particular não
   // tem tabela, então o valor é informado caso a caso.
-  valor_particular Decimal?         @db.Decimal(10, 2)
+  valor_particular  Decimal?          @db.Decimal(10, 2)
 
   // ───── Carimbo histórico (Módulo 25) ─────
   // Filial e especialidade eram derivadas do profissional em tempo de consulta.
@@ -44,19 +45,26 @@ model agendamento {
   //
   // Sem relação com Filial de propósito: um snapshot não pode ser apagado por
   // onDelete quando a filial for removida.
-  filialId               String?    // filial do profissional na criação
-  especialidade_snapshot String?    // especialidade do profissional na criação
+  filialId               String? // filial do profissional na criação
+  especialidade_snapshot String? // especialidade do profissional na criação
   // Valor efetivado, gravado quando o atendimento vira ATENDIDO. Null quando
   // não há preço (procedimento fora da tabela do convênio e sem valor particular).
-  valor_cobrado          Decimal?   @db.Decimal(10, 2)
-  createdAt       DateTime          @default(now())
-  updatedAt       DateTime          @default(now()) @updatedAt
-  paciente        paciente          @relation(fields: [pacienteId], references: [id], onDelete: Cascade)
-  profissional    profissional      @relation(fields: [profissionalId], references: [id], onDelete: Cascade)
-  salaRelacao     Sala              @relation(fields: [salaId], references: [id], onDelete: Restrict)
-  procedimento    Procedimento?     @relation(fields: [procedimentoId], references: [id], onDelete: SetNull)
-  glosas          Glosa[]
-  demonstrativoGuias DemonstrativoGuia[]
+  valor_cobrado          Decimal?                    @db.Decimal(10, 2)
+  // ───── Status financeiro (Módulo 30 — página Integração SAP) ─────
+  // Separado do status da agenda e só tem sentido quando status = ATENDIDO.
+  // Em aberto → DS (convênio, manual) → Conciliado/Glosado (XML) · particular → Finalizado.
+  // Toda mudança fica em HistoricoStatusFinanceiro (quem, quando, origem).
+  status_financeiro      StatusFinanceiro            @default(EM_ABERTO)
+  createdAt              DateTime                    @default(now())
+  updatedAt              DateTime                    @default(now()) @updatedAt
+  paciente               paciente                    @relation(fields: [pacienteId], references: [id], onDelete: Cascade)
+  profissional           profissional                @relation(fields: [profissionalId], references: [id], onDelete: Cascade)
+  salaRelacao            Sala                        @relation(fields: [salaId], references: [id], onDelete: Restrict)
+  procedimento           Procedimento?               @relation(fields: [procedimentoId], references: [id], onDelete: SetNull)
+  glosas                 Glosa[]
+  demonstrativoGuias     DemonstrativoGuia[]
+  historicoFinanceiro    HistoricoStatusFinanceiro[]
+  itensSap               SapDocumentoItem[]
 
   @@index([senha_autorizacao])
   @@index([serieId])
@@ -66,31 +74,32 @@ model agendamento {
 }
 
 model Procedimento {
-  id                  String        @id @default(uuid())
-  tenantId            String
-  filialId            String?       // null = disponível em todas as filiais
-  nome                String
-  descricao           String?       @db.Text
-  codigo              String?
-  valor               Decimal?      @db.Decimal(10, 2)
-  valor_particular    Decimal?      @db.Decimal(10, 2)
-  duracao_padrao      Int?
-  tempo_minimo        Int?
-  tempo_maximo        Int?
-  especialidade       String?
-  requer_autorizacao  Boolean       @default(false)
-  observacoes         String?       @db.Text
-  cor                 String?
-  icone               String?
-  ativo               Boolean       @default(true)
-  createdAt           DateTime      @default(now())
-  updatedAt           DateTime      @default(now()) @updatedAt
+  id                 String   @id @default(uuid())
+  tenantId           String
+  filialId           String? // null = disponível em todas as filiais
+  nome               String
+  descricao          String?  @db.Text
+  codigo             String?
+  codigo_externo     String? // Integração SAP: item (itemCode) — não confundir com `codigo` (TUSS/interno)
+  valor              Decimal? @db.Decimal(10, 2)
+  valor_particular   Decimal? @db.Decimal(10, 2)
+  duracao_padrao     Int?
+  tempo_minimo       Int?
+  tempo_maximo       Int?
+  especialidade      String?
+  requer_autorizacao Boolean  @default(false)
+  observacoes        String?  @db.Text
+  cor                String?
+  icone              String?
+  ativo              Boolean  @default(true)
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @default(now()) @updatedAt
 
-  agendamentos         agendamento[]
-  tabelasConvenio      ConvenioTabela[]
-  regrasRepasse        RegraRepasse[]
-  pacoteProcedimentos  PacoteProcedimento[]
-  filial               Filial?              @relation(fields: [filialId], references: [id], onDelete: SetNull)
+  agendamentos        agendamento[]
+  tabelasConvenio     ConvenioTabela[]
+  regrasRepasse       RegraRepasse[]
+  pacoteProcedimentos PacoteProcedimento[]
+  filial              Filial?              @relation(fields: [filialId], references: [id], onDelete: SetNull)
 
   @@index([tenantId])
   @@index([tenantId, especialidade])
@@ -100,13 +109,13 @@ model Procedimento {
 
 model Sala {
   id           String        @id @default(uuid())
-  tenantId     String        // Referência ao tenant do Sistema 1 (não FK)
-  filialId     String?       // Filial à qual a sala pertence (null = todas as filiais)
+  tenantId     String // Referência ao tenant do Sistema 1 (não FK)
+  filialId     String? // Filial à qual a sala pertence (null = todas as filiais)
   nome         String
   descricao    String?       @db.Text
-  capacidade   Int?          // Número de pessoas que a sala comporta
+  capacidade   Int? // Número de pessoas que a sala comporta
   recursos     String[]      @default([]) // Ex: ["Projetor", "Computador", "Mesa sensorial"]
-  cor          String?       // Cor para identificação visual na agenda (hex)
+  cor          String? // Cor para identificação visual na agenda (hex)
   ativo        Boolean       @default(true)
   createdAt    DateTime      @default(now())
   updatedAt    DateTime      @default(now()) @updatedAt
@@ -130,14 +139,14 @@ model GradeSala {
   id          String   @id @default(uuid())
   tenantId    String
   salaId      String
-  diaSemana   Int      // 0=Dom, 1=Seg ... 6=Sáb
-  hora_inicio String   // "08:00"
-  hora_fim    String   // "18:00"
+  diaSemana   Int // 0=Dom, 1=Seg ... 6=Sáb
+  hora_inicio String // "08:00"
+  hora_fim    String // "18:00"
   ativo       Boolean  @default(true)
   createdAt   DateTime @default(now())
   updatedAt   DateTime @default(now()) @updatedAt
 
-  sala        Sala     @relation(fields: [salaId], references: [id], onDelete: Cascade)
+  sala Sala @relation(fields: [salaId], references: [id], onDelete: Cascade)
 
   @@index([tenantId])
   @@index([salaId])
@@ -146,82 +155,82 @@ model GradeSala {
 }
 
 model atividade {
-  id                         String                 @id @default(uuid())
-  tenantId                   String // Referência ao tenant do Sistema 1 (não FK)
-  nome                       String
+  id       String @id @default(uuid())
+  tenantId String // Referência ao tenant do Sistema 1 (não FK)
+  nome     String
 
   // Campos da aba Geral
-  protocolo                  String?                // VB-MAPP, AFLS, etc
-  habilidade                 String?                // Competências Sociais, etc
-  marco_codificacao          String?                // Campo livre
-  tipo_ensino                String?                // Tentativa Discreta, etc
-  qtd_alvos_sessao           Int?                   // 1-50
-  qtd_tentativas_alvo        Int?                   // 1-50
+  protocolo             String? // VB-MAPP, AFLS, etc
+  habilidade            String? // Competências Sociais, etc
+  marco_codificacao     String? // Campo livre
+  tipo_ensino           String? // Tentativa Discreta, etc
+  qtd_alvos_sessao      Int? // 1-50
+  qtd_tentativas_alvo   Int? // 1-50
   // Aplicação (movidos do nível de instrução p/ a atividade)
-  como_aplicar               String?                @db.Text
-  observacao                 String?                @db.Text
-  procedimento_correcao      String?                @db.Text
-  materiais_utilizados       String?                @db.Text
+  como_aplicar          String? @db.Text
+  observacao            String? @db.Text
+  procedimento_correcao String? @db.Text
+  materiais_utilizados  String? @db.Text
 
-  ativo                      Boolean                @default(true)
-  createdAt                  DateTime               @default(now())
-  updatedAt                  DateTime               @default(now()) @updatedAt
+  ativo     Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
 
-  instrucoes                 atividadeInstrucao[]
-  pontuacoes                 atividadePontuacao[]
-  atribuicoes                pacienteAtividade[]
-  sessoes                    sessaoAtividade[]
-  progressoAtividades        progressoAtividade[]
-  trilhaAtividades           trilhaAtividade[]
-  curriculums                curriculumAtividade[]
+  instrucoes          atividadeInstrucao[]
+  pontuacoes          atividadePontuacao[]
+  atribuicoes         pacienteAtividade[]
+  sessoes             sessaoAtividade[]
+  progressoAtividades progressoAtividade[]
+  trilhaAtividades    trilhaAtividade[]
+  curriculums         curriculumAtividade[]
 
   @@map("atividades")
 }
 
 model atividadeInstrucao {
-  id                        String              @id @default(uuid())
-  atividadeId               String
-  ordem                     Int
-  texto                     String              @db.Text // Instrução (o que fazer)
-  como_aplicar              String?             @db.Text // Como aplicar (descrição)
-  observacao                String?             @db.Text
-  procedimento_correcao     String?             @db.Text // Procedimento de Correção
-  materiais_utilizados      String?             @db.Text // Materiais Utilizados
-  createdAt                 DateTime            @default(now())
-  updatedAt                 DateTime            @default(now()) @updatedAt
-  atividade                 atividade           @relation(fields: [atividadeId], references: [id], onDelete: Cascade)
-  avaliacoes                avaliacaoInstrucao[]
+  id                    String               @id @default(uuid())
+  atividadeId           String
+  ordem                 Int
+  texto                 String               @db.Text // Instrução (o que fazer)
+  como_aplicar          String?              @db.Text // Como aplicar (descrição)
+  observacao            String?              @db.Text
+  procedimento_correcao String?              @db.Text // Procedimento de Correção
+  materiais_utilizados  String?              @db.Text // Materiais Utilizados
+  createdAt             DateTime             @default(now())
+  updatedAt             DateTime             @default(now()) @updatedAt
+  atividade             atividade            @relation(fields: [atividadeId], references: [id], onDelete: Cascade)
+  avaliacoes            avaliacaoInstrucao[]
 
   @@unique([atividadeId, ordem])
   @@map("atividade_instrucoes")
 }
 
 model atividadePontuacao {
-  id           String   @id @default(uuid())
-  atividadeId  String
-  ordem        Int
-  sigla        String   // -, AFT, AFP, AI, AG, AVE, AVG, +
-  grau         String   // Erro, Independente, Alta, Média, Baixa
+  id          String    @id @default(uuid())
+  atividadeId String
+  ordem       Int
+  sigla       String // -, AFT, AFP, AI, AG, AVE, AVG, +
+  grau        String // Erro, Independente, Alta, Média, Baixa
   // Campo preparado — o uso ainda não foi definido. Texto livre de propósito:
   // aceita número ou descrição, e converter para Int depois é trivial (o inverso não).
-  passo_dicas  String?
-  createdAt    DateTime @default(now())
-  updatedAt    DateTime @default(now()) @updatedAt
-  atividade    atividade @relation(fields: [atividadeId], references: [id], onDelete: Cascade)
+  passo_dicas String?
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @default(now()) @updatedAt
+  atividade   atividade @relation(fields: [atividadeId], references: [id], onDelete: Cascade)
 
   @@unique([atividadeId, ordem])
   @@map("atividade_pontuacoes")
 }
 
 model curriculum {
-  id          String               @id @default(uuid())
-  tenantId    String               // Referência ao tenant do Sistema 1 (não FK)
-  nome        String
-  descricao   String?              @db.Text
-  observacao  String?              @db.Text
-  ativo       Boolean              @default(true)
-  createdAt   DateTime             @default(now())
-  updatedAt   DateTime             @default(now()) @updatedAt
+  id         String   @id @default(uuid())
+  tenantId   String // Referência ao tenant do Sistema 1 (não FK)
+  nome       String
+  descricao  String?  @db.Text
+  observacao String?  @db.Text
+  ativo      Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @default(now()) @updatedAt
 
   atividades  curriculumAtividade[]
   atribuicoes PacienteCurriculum[]
@@ -231,15 +240,15 @@ model curriculum {
 }
 
 model curriculumAtividade {
-  id           String     @id @default(uuid())
+  id           String   @id @default(uuid())
   curriculumId String
   atividadeId  String
-  ordem        Int        // Ordem da atividade dentro do curriculum
-  createdAt    DateTime   @default(now())
-  updatedAt    DateTime   @default(now()) @updatedAt
+  ordem        Int // Ordem da atividade dentro do curriculum
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @default(now()) @updatedAt
 
-  curriculum   curriculum @relation(fields: [curriculumId], references: [id], onDelete: Cascade)
-  atividade    atividade  @relation(fields: [atividadeId], references: [id], onDelete: Cascade)
+  curriculum curriculum @relation(fields: [curriculumId], references: [id], onDelete: Cascade)
+  atividade  atividade  @relation(fields: [atividadeId], references: [id], onDelete: Cascade)
 
   @@unique([curriculumId, atividadeId])
   @@map("curriculum_atividades")
@@ -254,84 +263,84 @@ model pacienteAtividade {
   ativa         Boolean   @default(true)
   paciente      paciente  @relation(fields: [pacienteId], references: [id], onDelete: Cascade)
   atividade     atividade @relation(fields: [atividadeId], references: [id], onDelete: Cascade)
-  createdAt       DateTime          @default(now())
-  updatedAt       DateTime          @default(now()) @updatedAt
+  createdAt     DateTime  @default(now())
+  updatedAt     DateTime  @default(now()) @updatedAt
 
   @@unique([pacienteId, atividadeId])
   @@map("paciente_atividades")
 }
 
 model sessaoAtividade {
-  id                 String              @id @default(uuid())
+  id                 String               @id @default(uuid())
   pacienteId         String
   atividadeId        String
   profissionalId     String
-  iniciada_em        DateTime            @default(now())
+  iniciada_em        DateTime             @default(now())
   finalizada_em      DateTime?
   observacoes_gerais String?
-  status             StatusSessao        @default(EM_ANDAMENTO)
-  createdAt          DateTime            @default(now())
-  updatedAt          DateTime            @default(now()) @updatedAt
-  paciente           paciente            @relation(fields: [pacienteId], references: [id], onDelete: Cascade)
-  atividade          atividade           @relation(fields: [atividadeId], references: [id], onDelete: Cascade)
-  profissional       profissional        @relation(fields: [profissionalId], references: [id], onDelete: Cascade)
+  status             StatusSessao         @default(EM_ANDAMENTO)
+  createdAt          DateTime             @default(now())
+  updatedAt          DateTime             @default(now()) @updatedAt
+  paciente           paciente             @relation(fields: [pacienteId], references: [id], onDelete: Cascade)
+  atividade          atividade            @relation(fields: [atividadeId], references: [id], onDelete: Cascade)
+  profissional       profissional         @relation(fields: [profissionalId], references: [id], onDelete: Cascade)
   avaliacoes         avaliacaoInstrucao[]
 
   @@map("sessao_atividades")
 }
 
 model SessaoCurriculum {
-  id                 String              @id @default(uuid())
+  id                 String       @id @default(uuid())
   pacienteId         String
   curriculumId       String
   profissionalId     String
-  iniciada_em        DateTime            @default(now())
+  iniciada_em        DateTime     @default(now())
   finalizada_em      DateTime?
   observacoes_gerais String?
-  status             StatusSessao        @default(EM_ANDAMENTO)
-  createdAt          DateTime            @default(now())
-  updatedAt          DateTime            @default(now()) @updatedAt
+  status             StatusSessao @default(EM_ANDAMENTO)
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @default(now()) @updatedAt
 
-  paciente           paciente            @relation(fields: [pacienteId], references: [id], onDelete: Cascade)
-  curriculum         curriculum          @relation(fields: [curriculumId], references: [id], onDelete: Cascade)
-  profissional       profissional        @relation(fields: [profissionalId], references: [id], onDelete: Cascade)
-  avaliacoes         AvaliacaoInstrucaoCurriculum[]
-  instrucoesSessao   SessaoCurriculumInstrucao[]
+  paciente         paciente                       @relation(fields: [pacienteId], references: [id], onDelete: Cascade)
+  curriculum       curriculum                     @relation(fields: [curriculumId], references: [id], onDelete: Cascade)
+  profissional     profissional                   @relation(fields: [profissionalId], references: [id], onDelete: Cascade)
+  avaliacoes       AvaliacaoInstrucaoCurriculum[]
+  instrucoesSessao SessaoCurriculumInstrucao[]
 
   @@map("sessao_curriculums")
 }
 
 model AvaliacaoInstrucaoCurriculum {
-  id                String             @id @default(uuid())
-  sessaoId          String
-  atividadeId       String             // Referência à atividade original (legado)
-  atividadeCloneId  String?            // Referência ao clone da atividade do paciente
-  instrucaoId       String             // ID da instrução (clone ou original)
-  tentativa         Int                @default(1) // Número da tentativa (1 a qtd_tentativas_alvo)
-  nota              Int                // 0 a 4
-  tipos_ajuda       String[]           // Array: ["-", "AFT", "AFP", "AI", "AG", "AVE", "AVG", "+"]
-  observacao        String?
-  createdAt         DateTime           @default(now())
-  updatedAt         DateTime           @default(now()) @updatedAt
+  id               String   @id @default(uuid())
+  sessaoId         String
+  atividadeId      String // Referência à atividade original (legado)
+  atividadeCloneId String? // Referência ao clone da atividade do paciente
+  instrucaoId      String // ID da instrução (clone ou original)
+  tentativa        Int      @default(1) // Número da tentativa (1 a qtd_tentativas_alvo)
+  nota             Int // 0 a 4
+  tipos_ajuda      String[] // Array: ["-", "AFT", "AFP", "AI", "AG", "AVE", "AVG", "+"]
+  observacao       String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @default(now()) @updatedAt
 
-  sessao            SessaoCurriculum   @relation(fields: [sessaoId], references: [id], onDelete: Cascade)
-  atividadeClone    PacienteAtividadeClone? @relation(fields: [atividadeCloneId], references: [id], onDelete: SetNull)
+  sessao         SessaoCurriculum        @relation(fields: [sessaoId], references: [id], onDelete: Cascade)
+  atividadeClone PacienteAtividadeClone? @relation(fields: [atividadeCloneId], references: [id], onDelete: SetNull)
 
   @@unique([sessaoId, atividadeId, instrucaoId, tentativa])
   @@map("avaliacao_instrucao_curriculums")
 }
 
 model avaliacaoInstrucao {
-  id             String             @id @default(uuid())
-  sessaoId       String
-  instrucaoId    String
-  nota           Int                // 0 a 4
-  tipos_ajuda    String[]           // Array: ["-", "AFT", "AFP", "AI", "AG", "AVE", "AVG", "+"]
-  observacao     String?
-  createdAt      DateTime           @default(now())
-  updatedAt      DateTime           @default(now()) @updatedAt
-  sessao         sessaoAtividade    @relation(fields: [sessaoId], references: [id], onDelete: Cascade)
-  instrucao      atividadeInstrucao @relation(fields: [instrucaoId], references: [id], onDelete: Cascade)
+  id          String             @id @default(uuid())
+  sessaoId    String
+  instrucaoId String
+  nota        Int // 0 a 4
+  tipos_ajuda String[] // Array: ["-", "AFT", "AFP", "AI", "AG", "AVE", "AVG", "+"]
+  observacao  String?
+  createdAt   DateTime           @default(now())
+  updatedAt   DateTime           @default(now()) @updatedAt
+  sessao      sessaoAtividade    @relation(fields: [sessaoId], references: [id], onDelete: Cascade)
+  instrucao   atividadeInstrucao @relation(fields: [instrucaoId], references: [id], onDelete: Cascade)
 
   @@unique([sessaoId, instrucaoId])
   @@map("avaliacoes_instrucoes")
@@ -354,23 +363,23 @@ model conquistaAluno {
   recompensaId   String
   conquistada_em DateTime   @default(now())
   recompensa     recompensa @relation(fields: [recompensaId], references: [id], onDelete: Cascade)
-  createdAt       DateTime          @default(now())
-  updatedAt       DateTime          @default(now()) @updatedAt
+  createdAt      DateTime   @default(now())
+  updatedAt      DateTime   @default(now()) @updatedAt
 
   @@unique([pacienteId, recompensaId])
   @@map("conquista_alunos")
 }
 
 model paciente {
-  id                     String               @id @default(uuid())
-  tenantId               String               // Referência ao tenant do Sistema 1 (não FK)
+  id                     String                @id @default(uuid())
+  tenantId               String // Referência ao tenant do Sistema 1 (não FK)
   nome                   String
   cpf                    String?
   nascimento             DateTime
   foto                   String?
   telefone               String?
   email                  String?
-  endereco               String?              // Legado (texto livre) — mantido como fallback de exibição
+  endereco               String? // Legado (texto livre) — mantido como fallback de exibição
   sexo                   Sexo?
   cep                    String?
   logradouro             String?
@@ -378,23 +387,25 @@ model paciente {
   complemento            String?
   bairro                 String?
   cidade                 String?
-  estado                 String?              // UF (2 letras)
+  estado                 String? // UF (2 letras)
   escolaridade           Escolaridade?
   estado_civil           EstadoCivil?
-  plano_saude            String?            // Mantido para compatibilidade (texto livre legado)
-  convenioId             String?            // FK legado (convênio "principal", sincronizado a partir de PacienteConvenio)
+  plano_saude            String? // Mantido para compatibilidade (texto livre legado)
+  convenioId             String? // FK legado (convênio "principal", sincronizado a partir de PacienteConvenio)
   matricula              String?
-  responsavel_financeiro String?            // Legado — sincronizado a partir de PacienteResponsavel
-  contato_emergencia     String?            // Legado — sincronizado a partir de PacienteResponsavel
+  codigo_externo_1       String? // Integração SAP: cliente (cardCode) do paciente particular
+  codigo_externo_2       String? // Integração SAP: código secundário (definição pendente)
+  responsavel_financeiro String? // Legado — sincronizado a partir de PacienteResponsavel
+  contato_emergencia     String? // Legado — sincronizado a partir de PacienteResponsavel
   cor_agenda             String?
-  ativo                  Boolean              @default(true)
-  createdAt              DateTime             @default(now())
-  updatedAt              DateTime             @default(now()) @updatedAt
+  ativo                  Boolean               @default(true)
+  createdAt              DateTime              @default(now())
+  updatedAt              DateTime              @default(now()) @updatedAt
   filialId               String?
   profissionalId         String?
   agendamentos           agendamento[]
-  filial                 Filial?              @relation(fields: [filialId], references: [id], onDelete: SetNull)
-  profissional           profissional?        @relation(fields: [profissionalId], references: [id])
+  filial                 Filial?               @relation(fields: [filialId], references: [id], onDelete: SetNull)
+  profissional           profissional?         @relation(fields: [profissionalId], references: [id])
   progressoAtividades    progressoAtividade[]
   prontuarios            prontuario[]
   trilhaAlunos           trilhaAluno[]
@@ -410,9 +421,10 @@ model paciente {
   diagnosticos           diagnostico[]
   relatorios             relatorioClinico[]
   anexos                 anexoPaciente[]
-  convenio               Convenio?          @relation(fields: [convenioId], references: [id])
+  convenio               Convenio?             @relation(fields: [convenioId], references: [id])
   responsaveis           PacienteResponsavel[]
   convenios              PacienteConvenio[]
+  glosas                 Glosa[]
 
   @@unique([tenantId, cpf])
   @@map("pacientes")
@@ -435,16 +447,16 @@ enum ParentescoResponsavel {
 }
 
 model PacienteResponsavel {
-  id          String                @id @default(uuid())
-  pacienteId  String
-  nome        String
-  telefone    String?
-  parentesco  ParentescoResponsavel
-  cpf         String?
-  financeiro  Boolean               @default(false)
-  createdAt   DateTime              @default(now())
-  updatedAt   DateTime              @default(now()) @updatedAt
-  paciente    paciente              @relation(fields: [pacienteId], references: [id], onDelete: Cascade)
+  id         String                @id @default(uuid())
+  pacienteId String
+  nome       String
+  telefone   String?
+  parentesco ParentescoResponsavel
+  cpf        String?
+  financeiro Boolean               @default(false)
+  createdAt  DateTime              @default(now())
+  updatedAt  DateTime              @default(now()) @updatedAt
+  paciente   paciente              @relation(fields: [pacienteId], references: [id], onDelete: Cascade)
 
   @@map("paciente_responsaveis")
 }
@@ -464,38 +476,39 @@ model PacienteConvenio {
 }
 
 model profissional {
-  id                    String            @id @default(uuid())
-  tenantId              String            // Referência ao tenant do Sistema 1 (não FK)
-  nome                  String
-  cpf                   String?
-  telefone              String?
-  email                 String?
-  especialidade         String?           // Legado (texto livre) — derivado automaticamente pelos campos estruturados abaixo
-  registro_profissional String?           // Legado (texto livre) — derivado automaticamente (conselho + número + UF)
-  tipo_vinculo          TipoVinculoProfissional?
-  especialidade_clinica EspecialidadeClinica?
+  id                         String                    @id @default(uuid())
+  tenantId                   String // Referência ao tenant do Sistema 1 (não FK)
+  nome                       String
+  cpf                        String?
+  telefone                   String?
+  email                      String?
+  especialidade              String? // Legado (texto livre) — derivado automaticamente pelos campos estruturados abaixo
+  registro_profissional      String? // Legado (texto livre) — derivado automaticamente (conselho + número + UF)
+  codigo_fornecedor_sap      String? // Integração SAP: fornecedor (cardCode) do Pedido de Compra do repasse
+  tipo_vinculo               TipoVinculoProfissional?
+  especialidade_clinica      EspecialidadeClinica?
   // Preenchido quando especialidade_clinica = OUTRA: aponta para a especialidade
   // cadastrada pela própria clínica (enum do banco não aceita valor novo em runtime)
   especialidadeCustomizadaId String?
-  funcao_administrativa FuncaoAdministrativa?
-  conselho              ConselhoProfissional?
-  numero_registro       String?
-  uf_registro           String?           // UF (2 letras)
-  salas_acesso          String[]
-  ativo                 Boolean           @default(true)
-  createdAt             DateTime          @default(now())
-  updatedAt             DateTime          @default(now()) @updatedAt
-  usuarioId             String?           @unique
-  agendamentos          agendamento[]
-  pacientes             paciente[]
-  prontuarios           prontuario[]
-  sessoes               sessaoAtividade[]
-  sessoesCurriculum     SessaoCurriculum[]
-  sessoesAvaliacao      SessaoAvaliacao[]
-  regrasRepasse         RegraRepasse[]
-  filiais               ProfissionalFilial[]
-  grades                GradeAtendimento[]
-  especialidadeCustomizada EspecialidadeCustomizada? @relation(fields: [especialidadeCustomizadaId], references: [id], onDelete: SetNull)
+  funcao_administrativa      FuncaoAdministrativa?
+  conselho                   ConselhoProfissional?
+  numero_registro            String?
+  uf_registro                String? // UF (2 letras)
+  salas_acesso               String[]
+  ativo                      Boolean                   @default(true)
+  createdAt                  DateTime                  @default(now())
+  updatedAt                  DateTime                  @default(now()) @updatedAt
+  usuarioId                  String?                   @unique
+  agendamentos               agendamento[]
+  pacientes                  paciente[]
+  prontuarios                prontuario[]
+  sessoes                    sessaoAtividade[]
+  sessoesCurriculum          SessaoCurriculum[]
+  sessoesAvaliacao           SessaoAvaliacao[]
+  regrasRepasse              RegraRepasse[]
+  filiais                    ProfissionalFilial[]
+  grades                     GradeAtendimento[]
+  especialidadeCustomizada   EspecialidadeCustomizada? @relation(fields: [especialidadeCustomizadaId], references: [id], onDelete: SetNull)
 
   @@unique([tenantId, cpf])
   @@index([especialidadeCustomizadaId])
@@ -625,8 +638,8 @@ model trilhaAluno {
   concluida_em DateTime?
   paciente     paciente  @relation(fields: [pacienteId], references: [id], onDelete: Cascade)
   trilha       trilha    @relation(fields: [trilhaId], references: [id], onDelete: Cascade)
-  createdAt       DateTime          @default(now())
-  updatedAt       DateTime          @default(now()) @updatedAt
+  createdAt    DateTime  @default(now())
+  updatedAt    DateTime  @default(now()) @updatedAt
 
   @@unique([pacienteId, trilhaId])
   @@map("trilha_alunos")
@@ -640,8 +653,8 @@ model trilhaAtividade {
   obrigatoria Boolean   @default(true)
   atividade   atividade @relation(fields: [atividadeId], references: [id], onDelete: Cascade)
   trilha      trilha    @relation(fields: [trilhaId], references: [id], onDelete: Cascade)
-  createdAt       DateTime          @default(now())
-  updatedAt       DateTime          @default(now()) @updatedAt
+  createdAt   DateTime  @default(now())
+  updatedAt   DateTime  @default(now()) @updatedAt
 
   @@unique([trilhaId, atividadeId])
   @@map("trilha_atividades")
@@ -666,112 +679,112 @@ model trilha {
 // O Sistema 2 apenas referencia usuarioId como String em profissional.usuarioId
 
 model anamnese {
-  id                          String           @id @default(uuid())
-  pacienteId                  String
-  profissionalId              String           // Referência ao profissional/usuário do Sistema 1 (não FK)
-  tenantId                    String           // Referência ao tenant do Sistema 1 (não FK)
+  id             String @id @default(uuid())
+  pacienteId     String
+  profissionalId String // Referência ao profissional/usuário do Sistema 1 (não FK)
+  tenantId       String // Referência ao tenant do Sistema 1 (não FK)
 
   // Etapa 1: História do Desenvolvimento
-  historiaDesenvolvimento     Json?            // {gestacao, parto, marcos, desenvolvimento}
+  historiaDesenvolvimento Json? // {gestacao, parto, marcos, desenvolvimento}
 
   // Etapa 2: Comportamentos Excessivos e Deficitários
-  comportamentosExcessivos    String?          @db.Text
-  comportamentosDeficitarios  String?          @db.Text
+  comportamentosExcessivos   String? @db.Text
+  comportamentosDeficitarios String? @db.Text
 
   // Etapa 3: Comportamentos-Problema (Análise Funcional ABC)
-  comportamentosProblema      Json?            // [{antecedente, comportamento, consequencia, frequencia}]
+  comportamentosProblema Json? // [{antecedente, comportamento, consequencia, frequencia}]
 
   // Etapa 4: Rotina Diária
-  rotinaDiaria                Json?            // {acordar, cafe, escola, almoco, tarde, jantar, dormir}
+  rotinaDiaria Json? // {acordar, cafe, escola, almoco, tarde, jantar, dormir}
 
   // Etapa 5: Ambiente Familiar e Escolar
-  ambienteFamiliar            String?          @db.Text
-  ambienteEscolar             String?          @db.Text
+  ambienteFamiliar String? @db.Text
+  ambienteEscolar  String? @db.Text
 
   // Etapa 6: Preferências (Reforçadores)
-  preferencias                Json?            // {reforçadores, interesses, motivadores}
+  preferencias Json? // {reforçadores, interesses, motivadores}
 
   // Etapa 7: Documentos e Vídeos
-  documentosAnexos            String[]         // URLs dos arquivos anexados
+  documentosAnexos String[] // URLs dos arquivos anexados
 
   // Etapa 8: Habilidades Críticas
-  habilidadesCriticas         Json?            // [{area, habilidade, prioridade, observacoes}]
+  habilidadesCriticas Json? // [{area, habilidade, prioridade, observacoes}]
 
   // Observações gerais
-  observacoesGerais           String?          @db.Text
+  observacoesGerais String? @db.Text
 
   // Controle
-  status                      StatusAnamnese   @default(RASCUNHO)
-  finalizadaEm                DateTime?
-  createdAt                   DateTime         @default(now())
-  updatedAt                   DateTime         @default(now()) @updatedAt
+  status       StatusAnamnese @default(RASCUNHO)
+  finalizadaEm DateTime?
+  createdAt    DateTime       @default(now())
+  updatedAt    DateTime       @default(now()) @updatedAt
 
   // Relações - apenas paciente tem FK porque pacientes vivem no Sistema 2
-  paciente                    paciente         @relation(fields: [pacienteId], references: [id], onDelete: Cascade)
+  paciente paciente @relation(fields: [pacienteId], references: [id], onDelete: Cascade)
 
   @@map("anamneses")
 }
 
 model encaminhamento {
-  id                  String   @id @default(uuid())
+  id                  String               @id @default(uuid())
   pacienteId          String
-  profissionalId      String   // Referência ao profissional do Sistema 1 (não FK)
-  tenantId            String   // Referência ao tenant do Sistema 1 (não FK)
-  data_encaminhamento DateTime @default(now())
+  profissionalId      String // Referência ao profissional do Sistema 1 (não FK)
+  tenantId            String // Referência ao tenant do Sistema 1 (não FK)
+  data_encaminhamento DateTime             @default(now())
   tipo                TipoEncaminhamento
-  especialidade       String   // Ex: "Fonoaudiologia", "Psiquiatria", "Neurologia"
-  profissional_dest   String?  // Nome do profissional de destino
-  instituicao_dest    String?  // Nome da instituição de destino
-  motivo              String   @db.Text
-  observacoes         String?  @db.Text
+  especialidade       String // Ex: "Fonoaudiologia", "Psiquiatria", "Neurologia"
+  profissional_dest   String? // Nome do profissional de destino
+  instituicao_dest    String? // Nome da instituição de destino
+  motivo              String               @db.Text
+  observacoes         String?              @db.Text
   status              StatusEncaminhamento @default(PENDENTE)
   data_retorno        DateTime?
-  retorno_observacao  String?  @db.Text
-  createdAt           DateTime @default(now())
-  updatedAt           DateTime @default(now()) @updatedAt
-  paciente            paciente @relation(fields: [pacienteId], references: [id], onDelete: Cascade)
+  retorno_observacao  String?              @db.Text
+  createdAt           DateTime             @default(now())
+  updatedAt           DateTime             @default(now()) @updatedAt
+  paciente            paciente             @relation(fields: [pacienteId], references: [id], onDelete: Cascade)
 
   @@map("encaminhamentos")
 }
 
 model prescricaoMedica {
-  id              String   @id @default(uuid())
+  id              String    @id @default(uuid())
   pacienteId      String
-  profissionalId  String   // Referência ao profissional do Sistema 1 (não FK)
-  tenantId        String   // Referência ao tenant do Sistema 1 (não FK)
-  data_prescricao DateTime @default(now())
+  profissionalId  String // Referência ao profissional do Sistema 1 (não FK)
+  tenantId        String // Referência ao tenant do Sistema 1 (não FK)
+  data_prescricao DateTime  @default(now())
   medicamento     String
   dosagem         String
-  frequencia      String   // Ex: "1x ao dia", "2x ao dia (manhã e noite)"
-  via_admin       String?  // Ex: "Oral", "Injetável", "Tópica"
-  duracao         String?  // Ex: "30 dias", "Uso contínuo"
-  indicacao       String?  @db.Text
-  observacoes     String?  @db.Text
-  ativo           Boolean  @default(true)
+  frequencia      String // Ex: "1x ao dia", "2x ao dia (manhã e noite)"
+  via_admin       String? // Ex: "Oral", "Injetável", "Tópica"
+  duracao         String? // Ex: "30 dias", "Uso contínuo"
+  indicacao       String?   @db.Text
+  observacoes     String?   @db.Text
+  ativo           Boolean   @default(true)
   data_inicio     DateTime?
   data_fim        DateTime?
-  createdAt       DateTime @default(now())
-  updatedAt       DateTime @default(now()) @updatedAt
-  paciente        paciente @relation(fields: [pacienteId], references: [id], onDelete: Cascade)
+  createdAt       DateTime  @default(now())
+  updatedAt       DateTime  @default(now()) @updatedAt
+  paciente        paciente  @relation(fields: [pacienteId], references: [id], onDelete: Cascade)
 
   @@map("prescricoes_medicas")
 }
 
 model diagnostico {
-  id                String   @id @default(uuid())
-  pacienteId        String
-  profissionalId    String   // Referência ao profissional do Sistema 1 (não FK)
-  tenantId          String   // Referência ao tenant do Sistema 1 (não FK)
-  data_diagnostico  DateTime @default(now())
-  cid10             String?  // Código CID-10
-  descricao_cid     String?  // Descrição do CID
-  diagnostico_desc  String   @db.Text // Descrição detalhada do diagnóstico
-  hipotese          Boolean  @default(false) // Se é hipótese diagnóstica ou confirmado
-  observacoes       String?  @db.Text
-  anexos            String[] // URLs de laudos, exames, etc
-  createdAt         DateTime @default(now())
-  updatedAt         DateTime @default(now()) @updatedAt
-  paciente          paciente @relation(fields: [pacienteId], references: [id], onDelete: Cascade)
+  id               String   @id @default(uuid())
+  pacienteId       String
+  profissionalId   String // Referência ao profissional do Sistema 1 (não FK)
+  tenantId         String // Referência ao tenant do Sistema 1 (não FK)
+  data_diagnostico DateTime @default(now())
+  cid10            String? // Código CID-10
+  descricao_cid    String? // Descrição do CID
+  diagnostico_desc String   @db.Text // Descrição detalhada do diagnóstico
+  hipotese         Boolean  @default(false) // Se é hipótese diagnóstica ou confirmado
+  observacoes      String?  @db.Text
+  anexos           String[] // URLs de laudos, exames, etc
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @default(now()) @updatedAt
+  paciente         paciente @relation(fields: [pacienteId], references: [id], onDelete: Cascade)
 
   @@map("diagnosticos")
 }
@@ -779,19 +792,19 @@ model diagnostico {
 model relatorioClinico {
   id              String        @id @default(uuid())
   pacienteId      String
-  profissionalId  String        // Referência ao profissional do Sistema 1 (não FK)
-  tenantId        String        // Referência ao tenant do Sistema 1 (não FK)
+  profissionalId  String // Referência ao profissional do Sistema 1 (não FK)
+  tenantId        String // Referência ao tenant do Sistema 1 (não FK)
   data_relatorio  DateTime      @default(now())
   tipo            TipoRelatorio
   titulo          String
-  periodo_inicio  DateTime?     // Período de referência do relatório
+  periodo_inicio  DateTime? // Período de referência do relatório
   periodo_fim     DateTime?
   conteudo        String        @db.Text // Conteúdo do relatório em markdown ou HTML
-  finalidade      String?       // Ex: "Escolar", "Plano de Saúde", "Judicial"
-  destinatario    String?       // Para quem é o relatório
+  finalidade      String? // Ex: "Escolar", "Plano de Saúde", "Judicial"
+  destinatario    String? // Para quem é o relatório
   assinado        Boolean       @default(false)
   data_assinatura DateTime?
-  arquivo_pdf     String?       // URL do PDF gerado
+  arquivo_pdf     String? // URL do PDF gerado
   createdAt       DateTime      @default(now())
   updatedAt       DateTime      @default(now()) @updatedAt
   paciente        paciente      @relation(fields: [pacienteId], references: [id], onDelete: Cascade)
@@ -800,22 +813,22 @@ model relatorioClinico {
 }
 
 model anexoPaciente {
-  id             String       @id @default(uuid())
+  id             String    @id @default(uuid())
   pacienteId     String
-  profissionalId String       // Referência ao profissional que anexou (não FK)
-  tenantId       String       // Referência ao tenant do Sistema 1 (não FK)
+  profissionalId String // Referência ao profissional que anexou (não FK)
+  tenantId       String // Referência ao tenant do Sistema 1 (não FK)
   tipo           TipoAnexo
-  categoria      String?      // Ex: "Exames", "Laudos", "Documentos", "Fotos"
+  categoria      String? // Ex: "Exames", "Laudos", "Documentos", "Fotos"
   titulo         String
-  descricao      String?      @db.Text
-  arquivo_url    String       // URL do arquivo armazenado
-  arquivo_nome   String       // Nome original do arquivo
-  arquivo_tipo   String       // MIME type (application/pdf, image/jpeg, etc)
-  arquivo_size   Int          // Tamanho em bytes
-  data_documento DateTime?    // Data do documento (não do upload)
-  createdAt      DateTime     @default(now())
-  updatedAt      DateTime     @default(now()) @updatedAt
-  paciente       paciente     @relation(fields: [pacienteId], references: [id], onDelete: Cascade)
+  descricao      String?   @db.Text
+  arquivo_url    String // URL do arquivo armazenado
+  arquivo_nome   String // Nome original do arquivo
+  arquivo_tipo   String // MIME type (application/pdf, image/jpeg, etc)
+  arquivo_size   Int // Tamanho em bytes
+  data_documento DateTime? // Data do documento (não do upload)
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @default(now()) @updatedAt
+  paciente       paciente  @relation(fields: [pacienteId], references: [id], onDelete: Cascade)
 
   @@map("anexos_paciente")
 }
@@ -840,8 +853,8 @@ enum EstadoCivil {
 }
 
 enum TipoEncaminhamento {
-  INTERNO    // Dentro da mesma clínica
-  EXTERNO    // Para outra instituição
+  INTERNO // Dentro da mesma clínica
+  EXTERNO // Para outra instituição
 }
 
 enum StatusEncaminhamento {
@@ -1020,9 +1033,9 @@ enum TipoHistoricoConvenio {
 }
 
 enum TipoRepasse {
-  PERCENTUAL    // % sobre o valor do procedimento/convênio
-  VALOR_FIXO    // Valor fixo por atendimento
-  VALOR_HORA    // Valor por hora de atendimento
+  PERCENTUAL // % sobre o valor do procedimento/convênio
+  VALOR_FIXO // Valor fixo por atendimento
+  VALOR_HORA // Valor por hora de atendimento
 }
 
 enum StatusPacote {
@@ -1039,66 +1052,69 @@ enum TipoPacote {
 }
 
 model Convenio {
-  id                    String             @id @default(uuid())
-  tenantId              String             // Referência ao tenant do Sistema 1 (não FK)
-  filialId              String?            // null = disponível em todas as filiais
+  id       String  @id @default(uuid())
+  tenantId String // Referência ao tenant do Sistema 1 (não FK)
+  filialId String? // null = disponível em todas as filiais
 
   // Dados Básicos
-  razao_social          String
-  nome_fantasia         String?
-  cnpj                  String
-  registro_ans          String?            // Registro na ANS (Agência Nacional de Saúde Suplementar)
-  tipo                  TipoConvenio
-  status                StatusConvenio     @default(EM_NEGOCIACAO)
+  razao_social     String
+  nome_fantasia    String?
+  cnpj             String
+  registro_ans     String? // Registro na ANS (Agência Nacional de Saúde Suplementar)
+  codigo_externo_1 String? // Integração SAP: cliente (cardCode) do convênio
+  codigo_externo_2 String? // Integração SAP: código secundário (definição pendente)
+  tipo             TipoConvenio
+  status           StatusConvenio @default(EM_NEGOCIACAO)
 
   // Contato
-  telefone              String?
-  email                 String?
-  site                  String?
-  endereco              String?            @db.Text
-  contato_nome          String?            // Nome do contato principal
-  contato_telefone      String?
-  contato_email         String?
+  telefone         String?
+  email            String?
+  site             String?
+  endereco         String? @db.Text
+  contato_nome     String? // Nome do contato principal
+  contato_telefone String?
+  contato_email    String?
 
   // Configurações Financeiras
-  prazo_pagamento_dias  Int?               // Prazo padrão de pagamento em dias
-  dia_fechamento        Int?               // Dia do mês para fechamento do faturamento
-  dia_entrega_guias     Int?               // Dia limite para entrega de guias
-  percentual_repasse    Decimal?           @db.Decimal(5, 2) // Percentual de repasse
+  prazo_pagamento_dias Int? // Prazo padrão de pagamento em dias
+  prazo_recurso_dias   Int      @default(30) // Prazo para recorrer de glosa, contado da emissão do demonstrativo
+  dia_fechamento       Int? // Dia do mês para fechamento do faturamento
+  dia_entrega_guias    Int? // Dia limite para entrega de guias
+  percentual_repasse   Decimal? @db.Decimal(5, 2) // Percentual de repasse
 
   // Parâmetros TISS
-  versao_tiss           String?            // Versão do padrão TISS (ex: "4.01.00")
-  tipo_guia_padrao      TipoGuiaTISS?      // Tipo de guia mais usado
-  regime_atendimento    RegimeAtendimento? @default(AMBULATORIAL)
-  carater_atendimento   CaraterAtendimento? @default(ELETIVO)
-  codigo_operadora      String?            // Código da operadora na ANS
-  codigo_prestador      String?            // Código do prestador junto ao convênio
-  numero_lote_padrao    String?            // Prefixo de lote para envio
+  versao_tiss         String? // Versão do padrão TISS (ex: "4.01.00")
+  tipo_guia_padrao    TipoGuiaTISS? // Tipo de guia mais usado
+  regime_atendimento  RegimeAtendimento?  @default(AMBULATORIAL)
+  carater_atendimento CaraterAtendimento? @default(ELETIVO)
+  codigo_operadora    String? // Código da operadora na ANS
+  codigo_prestador    String? // Código do prestador junto ao convênio
+  numero_lote_padrao  String? // Prefixo de lote para envio
 
   // Datas
-  data_inicio_contrato  DateTime?
-  data_fim_contrato     DateTime?
-  data_ultimo_reajuste  DateTime?
+  data_inicio_contrato DateTime?
+  data_fim_contrato    DateTime?
+  data_ultimo_reajuste DateTime?
 
   // Observações
-  observacoes           String?            @db.Text
+  observacoes String? @db.Text
 
   // Controle
-  ativo                 Boolean            @default(true)
-  createdAt             DateTime           @default(now())
-  updatedAt             DateTime           @default(now()) @updatedAt
+  ativo     Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
 
   // Relações
-  tabelas               ConvenioTabela[]
-  anexos                ConvenioAnexo[]
-  historicos            ConvenioHistorico[]
-  pacientes             paciente[]
-  pacientesConvenio     PacienteConvenio[]
-  regrasRepasse         RegraRepasse[]
-  pacotes               Pacote[]
-  glosas                Glosa[]
-  demonstrativos        DemonstrativoImportacao[]
-  filial                Filial?            @relation(fields: [filialId], references: [id], onDelete: SetNull)
+  tabelas           ConvenioTabela[]
+  anexos            ConvenioAnexo[]
+  historicos        ConvenioHistorico[]
+  pacientes         paciente[]
+  pacientesConvenio PacienteConvenio[]
+  regrasRepasse     RegraRepasse[]
+  pacotes           Pacote[]
+  glosas            Glosa[]
+  demonstrativos    DemonstrativoImportacao[]
+  filial            Filial?                   @relation(fields: [filialId], references: [id], onDelete: SetNull)
 
   @@unique([tenantId, cnpj])
   @@index([tenantId])
@@ -1108,38 +1124,38 @@ model Convenio {
 }
 
 model ConvenioTabela {
-  id                  String          @id @default(uuid())
-  convenioId          String
-  tenantId            String          // Denormalizado para queries multi-tenant
-  procedimentoId      String?         // FK opcional para Procedimento
+  id             String  @id @default(uuid())
+  convenioId     String
+  tenantId       String // Denormalizado para queries multi-tenant
+  procedimentoId String? // FK opcional para Procedimento
 
   // Identificação do procedimento
-  codigo_procedimento String          // Código TUSS do procedimento
-  nome_procedimento   String          // Nome do procedimento
-  codigo_tiss         String?         // Código próprio da operadora, quando difere do TUSS
-                                      // (nome da coluna é legado: o conteúdo é código de procedimento, não TISS)
+  codigo_procedimento String // Código TUSS do procedimento
+  nome_procedimento   String // Nome do procedimento
+  codigo_tiss         String? // Código próprio da operadora, quando difere do TUSS
+  // (nome da coluna é legado: o conteúdo é código de procedimento, não TISS)
 
   // Valores
-  valor_convenio      Decimal         @db.Decimal(10, 2) // Valor pago pelo convênio
-  valor_particular    Decimal?        @db.Decimal(10, 2) // Valor particular de referência
-  valor_co_participacao Decimal?      @db.Decimal(10, 2) // Co-participação do paciente
+  valor_convenio        Decimal  @db.Decimal(10, 2) // Valor pago pelo convênio
+  valor_particular      Decimal? @db.Decimal(10, 2) // Valor particular de referência
+  valor_co_participacao Decimal? @db.Decimal(10, 2) // Co-participação do paciente
 
   // Parâmetros TISS do procedimento (override)
-  tipo_guia           TipoGuiaTISS?   // Tipo de guia para este procedimento específico
-  tipo_tabela         String?         // "22" (TUSS), "00" (própria), etc.
-  grau_participacao   String?         // "00" (cirurgião), "01" (auxiliar), etc.
+  tipo_guia         TipoGuiaTISS? // Tipo de guia para este procedimento específico
+  tipo_tabela       String? // "22" (TUSS), "00" (própria), etc.
+  grau_participacao String? // "00" (cirurgião), "01" (auxiliar), etc.
 
   // Vigência
-  vigencia_inicio     DateTime?
-  vigencia_fim        DateTime?
+  vigencia_inicio DateTime?
+  vigencia_fim    DateTime?
 
   // Controle
-  ativo               Boolean         @default(true)
-  createdAt           DateTime        @default(now())
-  updatedAt           DateTime        @default(now()) @updatedAt
+  ativo     Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
 
-  convenio            Convenio        @relation(fields: [convenioId], references: [id], onDelete: Cascade)
-  procedimento        Procedimento?   @relation(fields: [procedimentoId], references: [id], onDelete: SetNull)
+  convenio     Convenio      @relation(fields: [convenioId], references: [id], onDelete: Cascade)
+  procedimento Procedimento? @relation(fields: [procedimentoId], references: [id], onDelete: SetNull)
 
   @@unique([convenioId, codigo_procedimento])
   @@index([tenantId])
@@ -1149,19 +1165,19 @@ model ConvenioTabela {
 model ConvenioAnexo {
   id             String            @id @default(uuid())
   convenioId     String
-  tenantId       String            // Denormalizado para queries multi-tenant
+  tenantId       String // Denormalizado para queries multi-tenant
   tipo           TipoConvenioAnexo
   titulo         String
   descricao      String?           @db.Text
-  arquivo_url    String            // URL do arquivo (Vercel Blob)
-  arquivo_nome   String            // Nome original do arquivo
-  arquivo_tipo   String            // MIME type
-  arquivo_size   Int               // Tamanho em bytes
-  data_documento DateTime?         // Data do documento (não do upload)
+  arquivo_url    String // URL do arquivo (Vercel Blob)
+  arquivo_nome   String // Nome original do arquivo
+  arquivo_tipo   String // MIME type
+  arquivo_size   Int // Tamanho em bytes
+  data_documento DateTime? // Data do documento (não do upload)
   createdAt      DateTime          @default(now())
   updatedAt      DateTime          @default(now()) @updatedAt
 
-  convenio       Convenio          @relation(fields: [convenioId], references: [id], onDelete: Cascade)
+  convenio Convenio @relation(fields: [convenioId], references: [id], onDelete: Cascade)
 
   @@index([tenantId])
   @@map("convenio_anexos")
@@ -1170,17 +1186,17 @@ model ConvenioAnexo {
 model ConvenioHistorico {
   id               String                @id @default(uuid())
   convenioId       String
-  tenantId         String                // Denormalizado para queries multi-tenant
+  tenantId         String // Denormalizado para queries multi-tenant
   tipo             TipoHistoricoConvenio
   titulo           String
   descricao        String                @db.Text
-  usuario_nome     String                // Nome de quem registrou
-  usuario_id       String                // userId do Sistema 1
-  dados_anteriores Json?                 // Snapshot antes da alteração
-  dados_novos      Json?                 // Snapshot após a alteração
+  usuario_nome     String // Nome de quem registrou
+  usuario_id       String // userId do Sistema 1
+  dados_anteriores Json? // Snapshot antes da alteração
+  dados_novos      Json? // Snapshot após a alteração
   createdAt        DateTime              @default(now())
 
-  convenio         Convenio              @relation(fields: [convenioId], references: [id], onDelete: Cascade)
+  convenio Convenio @relation(fields: [convenioId], references: [id], onDelete: Cascade)
 
   @@index([tenantId])
   @@index([convenioId, createdAt])
@@ -1192,28 +1208,28 @@ model ConvenioHistorico {
 // ========================================
 
 model RegraRepasse {
-  id               String                  @id @default(uuid())
-  tenantId         String
-  profissionalId   String
-  convenioId       String?                 // null = aplica a todos os convênios
-  procedimentoId   String?                 // null = aplica a todos os procedimentos
+  id             String  @id @default(uuid())
+  tenantId       String
+  profissionalId String
+  convenioId     String? // null = aplica a todos os convênios
+  procedimentoId String? // null = aplica a todos os procedimentos
 
-  tipo             TipoRepasse
-  valor            Decimal                 @db.Decimal(10, 2)
-  descricao        String?
+  tipo      TipoRepasse
+  valor     Decimal     @db.Decimal(10, 2)
+  descricao String?
 
-  vigencia_inicio  DateTime                @default(now())
-  vigencia_fim     DateTime?               // null = sem data fim
+  vigencia_inicio DateTime  @default(now())
+  vigencia_fim    DateTime? // null = sem data fim
 
-  prioridade       Int                     @default(0)    // maior = prevalece em conflito
-  ativo            Boolean                 @default(true)
-  createdAt        DateTime                @default(now())
-  updatedAt        DateTime                @default(now()) @updatedAt
+  prioridade Int      @default(0) // maior = prevalece em conflito
+  ativo      Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @default(now()) @updatedAt
 
-  profissional     profissional            @relation(fields: [profissionalId], references: [id], onDelete: Cascade)
-  convenio         Convenio?               @relation(fields: [convenioId], references: [id], onDelete: SetNull)
-  procedimento     Procedimento?           @relation(fields: [procedimentoId], references: [id], onDelete: SetNull)
-  historico        RegraRepasseHistorico[]
+  profissional profissional            @relation(fields: [profissionalId], references: [id], onDelete: Cascade)
+  convenio     Convenio?               @relation(fields: [convenioId], references: [id], onDelete: SetNull)
+  procedimento Procedimento?           @relation(fields: [procedimentoId], references: [id], onDelete: SetNull)
+  historico    RegraRepasseHistorico[]
 
   @@index([tenantId])
   @@index([profissionalId, ativo])
@@ -1221,20 +1237,20 @@ model RegraRepasse {
 }
 
 model RegraRepasseHistorico {
-  id               String        @id @default(uuid())
-  regraRepasseId   String
-  tenantId         String
+  id             String @id @default(uuid())
+  regraRepasseId String
+  tenantId       String
 
-  tipo_alteracao   String        // CRIACAO, ALTERACAO, DESATIVACAO, REATIVACAO
+  tipo_alteracao   String // CRIACAO, ALTERACAO, DESATIVACAO, REATIVACAO
   descricao        String
   dados_anteriores Json?
   dados_novos      Json?
   usuario_nome     String
   usuario_id       String
 
-  createdAt        DateTime      @default(now())
+  createdAt DateTime @default(now())
 
-  regraRepasse     RegraRepasse  @relation(fields: [regraRepasseId], references: [id], onDelete: Cascade)
+  regraRepasse RegraRepasse @relation(fields: [regraRepasseId], references: [id], onDelete: Cascade)
 
   @@index([regraRepasseId])
   @@map("regras_repasse_historico")
@@ -1245,33 +1261,33 @@ model RegraRepasseHistorico {
 // ========================================
 
 model Pacote {
-  id               String       @id @default(uuid())
-  tenantId         String
+  id       String @id @default(uuid())
+  tenantId String
 
-  nome             String
-  descricao        String?      @db.Text
-  tipo             TipoPacote
-  status           StatusPacote @default(ATIVO)
+  nome      String
+  descricao String?      @db.Text
+  tipo      TipoPacote
+  status    StatusPacote @default(ATIVO)
 
-  valor_total      Decimal      @db.Decimal(10, 2)
-  valor_particular Decimal?     @db.Decimal(10, 2)
-  valor_original   Decimal?     @db.Decimal(10, 2)
+  valor_total      Decimal  @db.Decimal(10, 2)
+  valor_particular Decimal? @db.Decimal(10, 2)
+  valor_original   Decimal? @db.Decimal(10, 2)
 
-  total_sessoes    Int?
-  validade_dias    Int?
-  cor              String?
-  icone            String?
+  total_sessoes Int?
+  validade_dias Int?
+  cor           String?
+  icone         String?
 
-  convenioId       String?
-  convenio         Convenio?    @relation(fields: [convenioId], references: [id], onDelete: SetNull)
+  convenioId String?
+  convenio   Convenio? @relation(fields: [convenioId], references: [id], onDelete: SetNull)
 
-  ativo            Boolean      @default(true)
-  observacoes      String?      @db.Text
-  createdAt        DateTime     @default(now())
-  updatedAt        DateTime     @default(now()) @updatedAt
+  ativo       Boolean  @default(true)
+  observacoes String?  @db.Text
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @default(now()) @updatedAt
 
-  procedimentos    PacoteProcedimento[]
-  historicos       PacoteHistorico[]
+  procedimentos PacoteProcedimento[]
+  historicos    PacoteHistorico[]
 
   @@index([tenantId])
   @@index([tenantId, status])
@@ -1279,23 +1295,23 @@ model Pacote {
 }
 
 model PacoteProcedimento {
-  id             String       @id @default(uuid())
+  id             String  @id @default(uuid())
   pacoteId       String
   procedimentoId String
-  quantidade     Int          @default(1)
+  quantidade     Int     @default(1)
   observacoes    String?
 
-  pacote         Pacote       @relation(fields: [pacoteId], references: [id], onDelete: Cascade)
-  procedimento   Procedimento @relation(fields: [procedimentoId], references: [id], onDelete: Restrict)
+  pacote       Pacote       @relation(fields: [pacoteId], references: [id], onDelete: Cascade)
+  procedimento Procedimento @relation(fields: [procedimentoId], references: [id], onDelete: Restrict)
 
   @@unique([pacoteId, procedimentoId])
   @@map("pacote_procedimentos")
 }
 
 model PacoteHistorico {
-  id               String   @id @default(uuid())
-  pacoteId         String
-  tenantId         String
+  id       String @id @default(uuid())
+  pacoteId String
+  tenantId String
 
   tipo_alteracao   String
   descricao        String
@@ -1304,9 +1320,9 @@ model PacoteHistorico {
   usuario_nome     String
   usuario_id       String
 
-  createdAt        DateTime @default(now())
+  createdAt DateTime @default(now())
 
-  pacote           Pacote   @relation(fields: [pacoteId], references: [id], onDelete: Cascade)
+  pacote Pacote @relation(fields: [pacoteId], references: [id], onDelete: Cascade)
 
   @@index([pacoteId])
   @@map("pacotes_historico")
@@ -1317,14 +1333,14 @@ model PacoteHistorico {
 // ========================================
 
 model Avaliacao {
-  id          String         @id @default(uuid())
-  tenantId    String         // Referência ao tenant do Sistema 1 (não FK)
-  tipo        TipoAvaliacao
-  nome        String
-  observacao  String?        @db.Text
-  ativo       Boolean        @default(true)
-  createdAt   DateTime       @default(now())
-  updatedAt   DateTime       @default(now()) @updatedAt
+  id         String        @id @default(uuid())
+  tenantId   String // Referência ao tenant do Sistema 1 (não FK)
+  tipo       TipoAvaliacao
+  nome       String
+  observacao String?       @db.Text
+  ativo      Boolean       @default(true)
+  createdAt  DateTime      @default(now())
+  updatedAt  DateTime      @default(now()) @updatedAt
 
   niveis      AvaliacaoNivel[]
   habilidades AvaliacaoHabilidade[]
@@ -1337,57 +1353,57 @@ model Avaliacao {
 }
 
 model AvaliacaoNivel {
-  id           String   @id @default(uuid())
+  id           String  @id @default(uuid())
   avaliacaoId  String
   ordem        Int
   descricao    String
-  faixa_etaria String?  // Ex: "0-2 anos", "3-5 anos"
+  faixa_etaria String? // Ex: "0-2 anos", "3-5 anos"
 
-  avaliacao    Avaliacao @relation(fields: [avaliacaoId], references: [id], onDelete: Cascade)
-  tarefas      AvaliacaoTarefa[]
+  avaliacao Avaliacao         @relation(fields: [avaliacaoId], references: [id], onDelete: Cascade)
+  tarefas   AvaliacaoTarefa[]
 
   @@map("avaliacao_niveis")
 }
 
 model AvaliacaoHabilidade {
-  id           String   @id @default(uuid())
-  avaliacaoId  String
-  ordem        Int
-  habilidade   String
+  id          String @id @default(uuid())
+  avaliacaoId String
+  ordem       Int
+  habilidade  String
 
-  avaliacao    Avaliacao @relation(fields: [avaliacaoId], references: [id], onDelete: Cascade)
-  tarefas      AvaliacaoTarefa[]
+  avaliacao Avaliacao         @relation(fields: [avaliacaoId], references: [id], onDelete: Cascade)
+  tarefas   AvaliacaoTarefa[]
 
   @@map("avaliacao_habilidades")
 }
 
 model AvaliacaoPontuacao {
-  id           String         @id @default(uuid())
-  avaliacaoId  String
-  ordem        Int
-  tipo         TipoPontuacao
-  valor        Int            // Valor numérico (0, 25, 50, 75, 100, -1 para N/A)
+  id          String        @id @default(uuid())
+  avaliacaoId String
+  ordem       Int
+  tipo        TipoPontuacao
+  valor       Int // Valor numérico (0, 25, 50, 75, 100, -1 para N/A)
 
-  avaliacao    Avaliacao @relation(fields: [avaliacaoId], references: [id], onDelete: Cascade)
+  avaliacao Avaliacao @relation(fields: [avaliacaoId], references: [id], onDelete: Cascade)
 
   @@map("avaliacao_pontuacoes")
 }
 
 model AvaliacaoTarefa {
-  id                      String   @id @default(uuid())
-  avaliacaoId             String
-  nivelId                 String?
-  habilidadeId            String?
-  pergunta                String   @db.Text
-  descricao               String?  @db.Text
-  criterios_pontuacao     String?  @db.Text
-  ordem                   Int?
-  numero                  Int?     // Numera instâncias repetidas da mesma habilidade (ex: MANDO 1, MANDO 3)
+  id                  String  @id @default(uuid())
+  avaliacaoId         String
+  nivelId             String?
+  habilidadeId        String?
+  pergunta            String  @db.Text
+  descricao           String? @db.Text
+  criterios_pontuacao String? @db.Text
+  ordem               Int?
+  numero              Int? // Numera instâncias repetidas da mesma habilidade (ex: MANDO 1, MANDO 3)
 
-  avaliacao               Avaliacao @relation(fields: [avaliacaoId], references: [id], onDelete: Cascade)
-  nivel                   AvaliacaoNivel? @relation(fields: [nivelId], references: [id], onDelete: SetNull)
-  habilidade              AvaliacaoHabilidade? @relation(fields: [habilidadeId], references: [id], onDelete: SetNull)
-  respostas               RespostaTarefa[]
+  avaliacao  Avaliacao            @relation(fields: [avaliacaoId], references: [id], onDelete: Cascade)
+  nivel      AvaliacaoNivel?      @relation(fields: [nivelId], references: [id], onDelete: SetNull)
+  habilidade AvaliacaoHabilidade? @relation(fields: [habilidadeId], references: [id], onDelete: SetNull)
+  respostas  RespostaTarefa[]
 
   @@map("avaliacao_tarefas")
 }
@@ -1397,30 +1413,30 @@ model PacienteAvaliacao {
   pacienteId    String
   avaliacaoId   String
   atribuida_em  DateTime @default(now())
-  atribuida_por String   // userId do terapeuta que atribuiu
+  atribuida_por String // userId do terapeuta que atribuiu
   ativa         Boolean  @default(true)
   createdAt     DateTime @default(now())
   updatedAt     DateTime @default(now()) @updatedAt
 
-  paciente      paciente  @relation(fields: [pacienteId], references: [id], onDelete: Cascade)
-  avaliacao     Avaliacao @relation(fields: [avaliacaoId], references: [id], onDelete: Cascade)
+  paciente  paciente  @relation(fields: [pacienteId], references: [id], onDelete: Cascade)
+  avaliacao Avaliacao @relation(fields: [avaliacaoId], references: [id], onDelete: Cascade)
 
   @@unique([pacienteId, avaliacaoId])
   @@map("paciente_avaliacoes")
 }
 
 model PacienteCurriculum {
-  id            String     @id @default(uuid())
+  id            String   @id @default(uuid())
   pacienteId    String
   curriculumId  String
-  atribuida_em  DateTime   @default(now())
-  atribuida_por String     // userId do terapeuta que atribuiu
-  ativa         Boolean    @default(true)
-  createdAt     DateTime   @default(now())
-  updatedAt     DateTime   @default(now()) @updatedAt
+  atribuida_em  DateTime @default(now())
+  atribuida_por String // userId do terapeuta que atribuiu
+  ativa         Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @default(now()) @updatedAt
 
-  paciente        paciente                @relation(fields: [pacienteId], references: [id], onDelete: Cascade)
-  curriculum      curriculum              @relation(fields: [curriculumId], references: [id], onDelete: Cascade)
+  paciente        paciente                 @relation(fields: [pacienteId], references: [id], onDelete: Cascade)
+  curriculum      curriculum               @relation(fields: [curriculumId], references: [id], onDelete: Cascade)
   atividadesClone PacienteAtividadeClone[]
 
   @@unique([pacienteId, curriculumId])
@@ -1428,36 +1444,36 @@ model PacienteCurriculum {
 }
 
 model SessaoAvaliacao {
-  id                 String          @id @default(uuid())
+  id                 String       @id @default(uuid())
   pacienteId         String
   avaliacaoId        String
   profissionalId     String
-  iniciada_em        DateTime        @default(now())
+  iniciada_em        DateTime     @default(now())
   finalizada_em      DateTime?
-  observacoes_gerais String?         @db.Text
-  status             StatusSessao    @default(EM_ANDAMENTO)
-  createdAt          DateTime        @default(now())
-  updatedAt          DateTime        @default(now()) @updatedAt
+  observacoes_gerais String?      @db.Text
+  status             StatusSessao @default(EM_ANDAMENTO)
+  createdAt          DateTime     @default(now())
+  updatedAt          DateTime     @default(now()) @updatedAt
 
-  paciente           paciente        @relation(fields: [pacienteId], references: [id], onDelete: Cascade)
-  avaliacao          Avaliacao       @relation(fields: [avaliacaoId], references: [id], onDelete: Cascade)
-  profissional       profissional    @relation(fields: [profissionalId], references: [id], onDelete: Cascade)
-  respostas          RespostaTarefa[]
+  paciente     paciente         @relation(fields: [pacienteId], references: [id], onDelete: Cascade)
+  avaliacao    Avaliacao        @relation(fields: [avaliacaoId], references: [id], onDelete: Cascade)
+  profissional profissional     @relation(fields: [profissionalId], references: [id], onDelete: Cascade)
+  respostas    RespostaTarefa[]
 
   @@map("sessao_avaliacoes")
 }
 
 model RespostaTarefa {
-  id           String           @id @default(uuid())
-  sessaoId     String
-  tarefaId     String
-  pontuacao    Int?             // Valor da pontuação selecionada
-  observacao   String?          @db.Text
-  createdAt    DateTime         @default(now())
-  updatedAt    DateTime         @default(now()) @updatedAt
+  id         String   @id @default(uuid())
+  sessaoId   String
+  tarefaId   String
+  pontuacao  Int? // Valor da pontuação selecionada
+  observacao String?  @db.Text
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @default(now()) @updatedAt
 
-  sessao       SessaoAvaliacao  @relation(fields: [sessaoId], references: [id], onDelete: Cascade)
-  tarefa       AvaliacaoTarefa  @relation(fields: [tarefaId], references: [id], onDelete: Cascade)
+  sessao SessaoAvaliacao @relation(fields: [sessaoId], references: [id], onDelete: Cascade)
+  tarefa AvaliacaoTarefa @relation(fields: [tarefaId], references: [id], onDelete: Cascade)
 
   @@unique([sessaoId, tarefaId])
   @@map("resposta_tarefas")
@@ -1468,66 +1484,66 @@ model RespostaTarefa {
 // ========================================
 
 model PacienteAtividadeClone {
-  id                   String        @id @default(uuid())
+  id                   String  @id @default(uuid())
   pacienteCurriculumId String
-  atividadeOriginalId  String?       // Referência à atividade original (pode ser null se deletada)
-  ordem                Int           // Ordem dentro do curriculum do paciente
+  atividadeOriginalId  String? // Referência à atividade original (pode ser null se deletada)
+  ordem                Int // Ordem dentro do curriculum do paciente
 
   // Cópia de todos os campos da atividade
-  nome                 String
-  protocolo            String?
-  habilidade           String?
-  marco_codificacao    String?
-  tipo_ensino          String?
-  qtd_alvos_sessao     Int?
-  qtd_tentativas_alvo  Int?
+  nome                  String
+  protocolo             String?
+  habilidade            String?
+  marco_codificacao     String?
+  tipo_ensino           String?
+  qtd_alvos_sessao      Int?
+  qtd_tentativas_alvo   Int?
   // Aplicação (nível atividade — movidos do nível de instrução)
-  como_aplicar          String?       @db.Text
-  observacao            String?       @db.Text
-  procedimento_correcao String?       @db.Text
-  materiais_utilizados  String?       @db.Text
+  como_aplicar          String? @db.Text
+  observacao            String? @db.Text
+  procedimento_correcao String? @db.Text
+  materiais_utilizados  String? @db.Text
 
   // Fase atual da atividade para este paciente
-  faseAtual            FaseAtividade @default(LINHA_BASE)
-  ativo                Boolean       @default(true)
+  faseAtual FaseAtividade @default(LINHA_BASE)
+  ativo     Boolean       @default(true)
 
-  createdAt            DateTime      @default(now())
-  updatedAt            DateTime      @default(now()) @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
 
-  pacienteCurriculum   PacienteCurriculum          @relation(fields: [pacienteCurriculumId], references: [id], onDelete: Cascade)
-  instrucoes           AtividadeCloneInstrucao[]
-  pontuacoes           AtividadeClonePontuacao[]
-  fases                AtividadeFase[]
-  historico            AtividadeFaseHistorico[]
-  avaliacoes           AvaliacaoInstrucaoCurriculum[]
-  sessoesInstrucao     SessaoCurriculumInstrucao[]
+  pacienteCurriculum PacienteCurriculum             @relation(fields: [pacienteCurriculumId], references: [id], onDelete: Cascade)
+  instrucoes         AtividadeCloneInstrucao[]
+  pontuacoes         AtividadeClonePontuacao[]
+  fases              AtividadeFase[]
+  historico          AtividadeFaseHistorico[]
+  avaliacoes         AvaliacaoInstrucaoCurriculum[]
+  sessoesInstrucao   SessaoCurriculumInstrucao[]
 
   @@map("paciente_atividade_clones")
 }
 
 model AtividadeCloneInstrucao {
-  id                    String        @id @default(uuid())
+  id                    String  @id @default(uuid())
   atividadeCloneId      String
   ordem                 Int
-  texto                 String        @db.Text
-  como_aplicar          String?       @db.Text
-  observacao            String?       @db.Text
-  procedimento_correcao String?       @db.Text
-  materiais_utilizados  String?       @db.Text
+  texto                 String  @db.Text
+  como_aplicar          String? @db.Text
+  observacao            String? @db.Text
+  procedimento_correcao String? @db.Text
+  materiais_utilizados  String? @db.Text
 
   // Fase individual desta instrução
-  faseAtual             FaseAtividade @default(LINHA_BASE)
-  ativo                 Boolean       @default(true)
-  qtd_tentativas_alvo   Int           @default(1)
+  faseAtual           FaseAtividade @default(LINHA_BASE)
+  ativo               Boolean       @default(true)
+  qtd_tentativas_alvo Int           @default(1)
 
-  createdAt             DateTime @default(now())
-  updatedAt             DateTime @default(now()) @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
 
-  atividadeClone        PacienteAtividadeClone   @relation(fields: [atividadeCloneId], references: [id], onDelete: Cascade)
-  fases                 InstrucaoFase[]
-  historico             InstrucaoFaseHistorico[]
-  pontuacoes            InstrucaoPontuacao[]
-  sessoesInstrucao      SessaoCurriculumInstrucao[]
+  atividadeClone   PacienteAtividadeClone      @relation(fields: [atividadeCloneId], references: [id], onDelete: Cascade)
+  fases            InstrucaoFase[]
+  historico        InstrucaoFaseHistorico[]
+  pontuacoes       InstrucaoPontuacao[]
+  sessoesInstrucao SessaoCurriculumInstrucao[]
 
   @@unique([atividadeCloneId, ordem])
   @@map("atividade_clone_instrucoes")
@@ -1539,69 +1555,69 @@ model AtividadeClonePontuacao {
   ordem            Int
   sigla            String
   grau             String
-  passo_dicas      String?   // espelha atividadePontuacao.passo_dicas
+  passo_dicas      String? // espelha atividadePontuacao.passo_dicas
   createdAt        DateTime @default(now())
   updatedAt        DateTime @default(now()) @updatedAt
 
-  atividadeClone   PacienteAtividadeClone @relation(fields: [atividadeCloneId], references: [id], onDelete: Cascade)
+  atividadeClone PacienteAtividadeClone @relation(fields: [atividadeCloneId], references: [id], onDelete: Cascade)
 
   @@unique([atividadeCloneId, ordem])
   @@map("atividade_clone_pontuacoes")
 }
 
 model AtividadeFase {
-  id                       String        @id @default(uuid())
-  atividadeCloneId         String
-  fase                     FaseAtividade
+  id               String        @id @default(uuid())
+  atividadeCloneId String
+  fase             FaseAtividade
 
   // Critérios de Sessão
-  porcentagem_acerto       Float         @default(80)
-  qtd_sessoes_consecutivas Int           @default(1)
+  porcentagem_acerto       Float @default(80)
+  qtd_sessoes_consecutivas Int   @default(1)
 
   // Critérios de Avanço/Retrocesso
-  fase_se_atingir          FaseAtividade? // Para onde vai se atingir critério (null = concluída/permanecer)
-  fase_se_nao_atingir      FaseAtividade? // Para onde vai se não atingir (null = permanecer)
+  fase_se_atingir     FaseAtividade? // Para onde vai se atingir critério (null = concluída/permanecer)
+  fase_se_nao_atingir FaseAtividade? // Para onde vai se não atingir (null = permanecer)
 
-  createdAt                DateTime      @default(now())
-  updatedAt                DateTime      @default(now()) @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
 
-  atividadeClone           PacienteAtividadeClone @relation(fields: [atividadeCloneId], references: [id], onDelete: Cascade)
+  atividadeClone PacienteAtividadeClone @relation(fields: [atividadeCloneId], references: [id], onDelete: Cascade)
 
   @@unique([atividadeCloneId, fase])
   @@map("atividade_fases")
 }
 
 model AtividadeFaseHistorico {
-  id                  String        @id @default(uuid())
-  atividadeCloneId    String
-  faseAnterior        FaseAtividade
-  faseNova            FaseAtividade
-  motivo              String        // "CRITERIO_ATINGIDO" | "CRITERIO_NAO_ATINGIDO" | "ALTERACAO_MANUAL"
-  alterado_em         DateTime      @default(now())
-  alterado_por        String?       // userId se manual, null se automático
-  sessaoCurriculumId  String?       // Sessão que triggou a mudança (null se manual)
+  id                 String        @id @default(uuid())
+  atividadeCloneId   String
+  faseAnterior       FaseAtividade
+  faseNova           FaseAtividade
+  motivo             String // "CRITERIO_ATINGIDO" | "CRITERIO_NAO_ATINGIDO" | "ALTERACAO_MANUAL"
+  alterado_em        DateTime      @default(now())
+  alterado_por       String? // userId se manual, null se automático
+  sessaoCurriculumId String? // Sessão que triggou a mudança (null se manual)
 
-  atividadeClone      PacienteAtividadeClone @relation(fields: [atividadeCloneId], references: [id], onDelete: Cascade)
+  atividadeClone PacienteAtividadeClone @relation(fields: [atividadeCloneId], references: [id], onDelete: Cascade)
 
   @@map("atividade_fase_historico")
 }
 
 // Critérios de evolução por instrução (granularidade instrução)
 model InstrucaoFase {
-  id                       String        @id @default(uuid())
-  instrucaoId              String
-  fase                     FaseAtividade
+  id          String        @id @default(uuid())
+  instrucaoId String
+  fase        FaseAtividade
 
-  porcentagem_acerto       Float         @default(80)
-  qtd_sessoes_consecutivas Int           @default(1)
+  porcentagem_acerto       Float @default(80)
+  qtd_sessoes_consecutivas Int   @default(1)
 
-  fase_se_atingir          FaseAtividade?
-  fase_se_nao_atingir      FaseAtividade?
+  fase_se_atingir     FaseAtividade?
+  fase_se_nao_atingir FaseAtividade?
 
-  createdAt                DateTime      @default(now())
-  updatedAt                DateTime      @default(now()) @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
 
-  instrucao                AtividadeCloneInstrucao @relation(fields: [instrucaoId], references: [id], onDelete: Cascade)
+  instrucao AtividadeCloneInstrucao @relation(fields: [instrucaoId], references: [id], onDelete: Cascade)
 
   @@unique([instrucaoId, fase])
   @@map("instrucao_fases")
@@ -1609,16 +1625,16 @@ model InstrucaoFase {
 
 // Pontuações por instrução por fase
 model InstrucaoPontuacao {
-  id           String        @id @default(uuid())
-  instrucaoId  String
-  fase         FaseAtividade
-  ordem        Int
-  sigla        String
-  grau         String
-  createdAt    DateTime      @default(now())
-  updatedAt    DateTime      @default(now()) @updatedAt
+  id          String        @id @default(uuid())
+  instrucaoId String
+  fase        FaseAtividade
+  ordem       Int
+  sigla       String
+  grau        String
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @default(now()) @updatedAt
 
-  instrucao    AtividadeCloneInstrucao @relation(fields: [instrucaoId], references: [id], onDelete: Cascade)
+  instrucao AtividadeCloneInstrucao @relation(fields: [instrucaoId], references: [id], onDelete: Cascade)
 
   @@unique([instrucaoId, fase, ordem])
   @@map("instrucao_pontuacoes")
@@ -1630,12 +1646,12 @@ model InstrucaoFaseHistorico {
   instrucaoId        String
   faseAnterior       FaseAtividade
   faseNova           FaseAtividade
-  motivo             String        // "CRITERIO_ATINGIDO" | "CRITERIO_NAO_ATINGIDO" | "ALTERACAO_MANUAL"
+  motivo             String // "CRITERIO_ATINGIDO" | "CRITERIO_NAO_ATINGIDO" | "ALTERACAO_MANUAL"
   alterado_em        DateTime      @default(now())
   alterado_por       String?
   sessaoCurriculumId String?
 
-  instrucao          AtividadeCloneInstrucao @relation(fields: [instrucaoId], references: [id], onDelete: Cascade)
+  instrucao AtividadeCloneInstrucao @relation(fields: [instrucaoId], references: [id], onDelete: Cascade)
 
   @@map("instrucao_fase_historico")
 }
@@ -1649,8 +1665,8 @@ model SessaoCurriculumInstrucao {
   createdAt        DateTime @default(now())
 
   sessao         SessaoCurriculum        @relation(fields: [sessaoId], references: [id], onDelete: Cascade)
-  instrucao      AtividadeCloneInstrucao  @relation(fields: [instrucaoId], references: [id], onDelete: Cascade)
-  atividadeClone PacienteAtividadeClone   @relation(fields: [atividadeCloneId], references: [id], onDelete: Cascade)
+  instrucao      AtividadeCloneInstrucao @relation(fields: [instrucaoId], references: [id], onDelete: Cascade)
+  atividadeClone PacienteAtividadeClone  @relation(fields: [atividadeCloneId], references: [id], onDelete: Cascade)
 
   @@unique([sessaoId, instrucaoId])
   @@map("sessao_curriculum_instrucoes")
@@ -1661,17 +1677,17 @@ model SessaoCurriculumInstrucao {
 // ========================================
 
 model Role {
-  id          String          @id @default(uuid())
-  tenantId    String          // Isolamento multi-tenant
-  nome        String
-  descricao   String?         @db.Text
-  isSystem    Boolean         @default(false) // true = SUPER_ADMIN, ADMIN, USER (não editáveis)
-  ativo       Boolean         @default(true)
-  createdAt   DateTime        @default(now())
-  updatedAt   DateTime        @default(now()) @updatedAt
+  id        String   @id @default(uuid())
+  tenantId  String // Isolamento multi-tenant
+  nome      String
+  descricao String?  @db.Text
+  isSystem  Boolean  @default(false) // true = SUPER_ADMIN, ADMIN, USER (não editáveis)
+  ativo     Boolean  @default(true)
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
 
-  permissoes  RolePermissao[]
-  usuarios    UsuarioRole[]
+  permissoes RolePermissao[]
+  usuarios   UsuarioRole[]
 
   @@unique([tenantId, nome])
   @@index([tenantId])
@@ -1679,39 +1695,39 @@ model Role {
 }
 
 model Recurso {
-  id          String          @id @default(uuid())
-  slug        String          @unique // "pacientes", "agenda", "atividades"...
-  nome        String          // "Pacientes", "Agenda", "Atividades"...
-  modulo      String?         // Agrupamento visual (ex: "Clínico", "Administrativo")
-  ordem       Int             @default(0)
-  ativo       Boolean         @default(true)
+  id     String  @id @default(uuid())
+  slug   String  @unique // "pacientes", "agenda", "atividades"...
+  nome   String // "Pacientes", "Agenda", "Atividades"...
+  modulo String? // Agrupamento visual (ex: "Clínico", "Administrativo")
+  ordem  Int     @default(0)
+  ativo  Boolean @default(true)
 
-  permissoes  RolePermissao[]
+  permissoes RolePermissao[]
 
   @@map("recursos")
 }
 
 model Acao {
-  id          String          @id @default(uuid())
-  slug        String          @unique // "VIEW", "CREATE", "UPDATE", "DELETE", "EXPORT", "APPROVE", "MANAGE"
-  nome        String          // "Visualizar", "Criar", "Editar", "Deletar", "Exportar", "Aprovar", "Gerenciar"
-  ordem       Int             @default(0)
+  id    String @id @default(uuid())
+  slug  String @unique // "VIEW", "CREATE", "UPDATE", "DELETE", "EXPORT", "APPROVE", "MANAGE"
+  nome  String // "Visualizar", "Criar", "Editar", "Deletar", "Exportar", "Aprovar", "Gerenciar"
+  ordem Int    @default(0)
 
-  permissoes  RolePermissao[]
+  permissoes RolePermissao[]
 
   @@map("acoes")
 }
 
 model RolePermissao {
-  id          String   @id @default(uuid())
-  roleId      String
-  recursoId   String
-  acaoId      String
-  createdAt   DateTime @default(now())
+  id        String   @id @default(uuid())
+  roleId    String
+  recursoId String
+  acaoId    String
+  createdAt DateTime @default(now())
 
-  role        Role     @relation(fields: [roleId], references: [id], onDelete: Cascade)
-  recurso     Recurso  @relation(fields: [recursoId], references: [id], onDelete: Cascade)
-  acao        Acao     @relation(fields: [acaoId], references: [id], onDelete: Cascade)
+  role    Role    @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  recurso Recurso @relation(fields: [recursoId], references: [id], onDelete: Cascade)
+  acao    Acao    @relation(fields: [acaoId], references: [id], onDelete: Cascade)
 
   @@unique([roleId, recursoId, acaoId])
   @@index([roleId])
@@ -1719,19 +1735,19 @@ model RolePermissao {
 }
 
 model UsuarioRole {
-  id             String   @id @default(uuid())
-  usuarioId      String   // ID do usuário no Sistema 1 (SSO)
-  tenantId       String   // Isolamento multi-tenant
-  roleId         String
-  filialId       String?  // Filial atribuída (null = sem restrição / admin vê tudo)
-  atribuido_por  String   // userId de quem atribuiu
-  justificativa  String?  @db.Text
-  ativo          Boolean  @default(true)
-  createdAt      DateTime @default(now())
-  updatedAt      DateTime @default(now()) @updatedAt
+  id            String   @id @default(uuid())
+  usuarioId     String // ID do usuário no Sistema 1 (SSO)
+  tenantId      String // Isolamento multi-tenant
+  roleId        String
+  filialId      String? // Filial atribuída (null = sem restrição / admin vê tudo)
+  atribuido_por String // userId de quem atribuiu
+  justificativa String?  @db.Text
+  ativo         Boolean  @default(true)
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @default(now()) @updatedAt
 
-  role           Role     @relation(fields: [roleId], references: [id], onDelete: Cascade)
-  filial         Filial?  @relation(fields: [filialId], references: [id], onDelete: SetNull)
+  role   Role    @relation(fields: [roleId], references: [id], onDelete: Cascade)
+  filial Filial? @relation(fields: [filialId], references: [id], onDelete: SetNull)
 
   @@unique([usuarioId, tenantId]) // Um usuário tem uma role por tenant
   @@index([tenantId])
@@ -1741,12 +1757,12 @@ model UsuarioRole {
 
 model UsuarioRoleHistorico {
   id             String   @id @default(uuid())
-  usuarioId      String   // ID do usuário no Sistema 1
+  usuarioId      String // ID do usuário no Sistema 1
   tenantId       String
-  roleAnteriorId String?  // null = primeira atribuição
-  roleNovoId     String?  // null = remoção
-  acao           String   // "ATRIBUICAO" | "ALTERACAO" | "REMOCAO"
-  alterado_por   String   // userId de quem fez a alteração
+  roleAnteriorId String? // null = primeira atribuição
+  roleNovoId     String? // null = remoção
+  acao           String // "ATRIBUICAO" | "ALTERACAO" | "REMOCAO"
+  alterado_por   String // userId de quem fez a alteração
   justificativa  String?  @db.Text
   createdAt      DateTime @default(now())
 
@@ -1761,11 +1777,15 @@ model UsuarioRoleHistorico {
 
 model Filial {
   id                   String   @id @default(uuid())
-  tenantId             String   // Referência ao tenant do Sistema 1 (não FK)
-  nome                 String   // Nome Fantasia (exibição — dropdown, badges etc.)
+  tenantId             String // Referência ao tenant do Sistema 1 (não FK)
+  nome                 String // Nome Fantasia (exibição — dropdown, badges etc.)
   razao_social         String?
   cnpj                 String?
   cnes                 String?
+  sap_bpl_id           Int? // Integração SAP: filial no SAP (bpL_IDAssignedToInvoice)
+  sap_centro_custo     String? // Integração SAP: costingCode
+  sap_centro_custo_2   String? // Integração SAP: costingCode2
+  sap_projeto          String? // Integração SAP: projectCode
   tipo_estabelecimento String?
   cidade               String?
   endereco             String?  @db.Text // Legado — fallback de exibição
@@ -1774,11 +1794,17 @@ model Filial {
   numero               String?
   complemento          String?
   bairro               String?
-  estado               String?  // UF (2 letras)
+  estado               String? // UF (2 letras)
   telefone             String?
   email                String?
-  cor                  String?  // Cor de identificação visual (hex)
+  cor                  String? // Cor de identificação visual (hex)
   ativo                Boolean  @default(true)
+  // Sede da clínica (decisão de 05/12/2026). Clínica nova nasce com ela; não
+  // pode ser excluída nem desativada; "Definir como matriz" troca qual é.
+  matriz               Boolean  @default(false)
+  // tenantId enquanto esta for a matriz, null nas demais. Único: o BANCO
+  // garante no máximo UMA matriz por clínica (NULL não conflita).
+  matriz_chave         String?  @unique
   createdAt            DateTime @default(now())
   updatedAt            DateTime @default(now()) @updatedAt
 
@@ -1799,10 +1825,10 @@ model Filial {
 model ProfissionalFilial {
   profissionalId String
   filialId       String
-  principal      Boolean      @default(false) // filial principal do profissional
+  principal      Boolean @default(false) // filial principal do profissional
 
-  profissional   profissional @relation(fields: [profissionalId], references: [id], onDelete: Cascade)
-  filial         Filial       @relation(fields: [filialId], references: [id], onDelete: Cascade)
+  profissional profissional @relation(fields: [profissionalId], references: [id], onDelete: Cascade)
+  filial       Filial       @relation(fields: [filialId], references: [id], onDelete: Cascade)
 
   @@id([profissionalId, filialId])
   @@index([filialId])
@@ -1810,19 +1836,19 @@ model ProfissionalFilial {
 }
 
 model GradeAtendimento {
-  id             String       @id @default(uuid())
+  id             String   @id @default(uuid())
   tenantId       String
   profissionalId String
-  diaSemana      Int          // 0=Dom, 1=Seg ... 6=Sáb
-  hora_inicio    String       // "08:00"
-  hora_fim       String       // "18:00"
-  filialId       String?      // null = qualquer filial
-  ativo          Boolean      @default(true)
-  createdAt      DateTime     @default(now())
-  updatedAt      DateTime     @default(now()) @updatedAt
+  diaSemana      Int // 0=Dom, 1=Seg ... 6=Sáb
+  hora_inicio    String // "08:00"
+  hora_fim       String // "18:00"
+  filialId       String? // null = qualquer filial
+  ativo          Boolean  @default(true)
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @default(now()) @updatedAt
 
-  profissional   profissional @relation(fields: [profissionalId], references: [id], onDelete: Cascade)
-  filial         Filial?      @relation(fields: [filialId], references: [id], onDelete: SetNull)
+  profissional profissional @relation(fields: [profissionalId], references: [id], onDelete: Cascade)
+  filial       Filial?      @relation(fields: [filialId], references: [id], onDelete: SetNull)
 
   @@index([tenantId])
   @@index([profissionalId])
@@ -1835,53 +1861,61 @@ model GradeAtendimento {
 // ========================================
 
 model Glosa {
-  id               String         @id @default(uuid())
-  tenantId         String
-  agendamentoId    String
-  convenioId       String?
+  id                  String    @id @default(uuid())
+  tenantId            String
+  agendamentoId       String? // opcional: guia glosada do demonstrativo ainda sem atendimento vinculado
+  convenioId          String?
+  pacienteId          String? // paciente provável (carteirinha) quando ainda não há atendimento
+  demonstrativoGuiaId String?   @unique // guia do demonstrativo que originou a glosa
+  chave_guia          String? // identifica a guia entre reimportações (não duplica glosa)
+  prazo_recurso       DateTime? // data-limite para recorrer (emissão do demonstrativo + prazo do convênio)
 
-  valor_cobrado    Decimal        @db.Decimal(10, 2)
-  valor_glosado    Decimal        @db.Decimal(10, 2)
-  valor_recuperado Decimal?       @db.Decimal(10, 2)
+  valor_cobrado    Decimal  @db.Decimal(10, 2)
+  valor_glosado    Decimal  @db.Decimal(10, 2)
+  valor_recuperado Decimal? @db.Decimal(10, 2)
 
-  categoria        CategoriaGlosa
-  codigo_glosa     String?
-  motivo           String         @db.Text
-  status           StatusGlosa    @default(PENDENTE)
+  categoria    CategoriaGlosa
+  codigo_glosa String?
+  motivo       String         @db.Text
+  status       StatusGlosa    @default(PENDENTE)
 
-  data_glosa       DateTime
-  data_recurso     DateTime?
-  data_resolucao   DateTime?
+  data_glosa     DateTime
+  data_recurso   DateTime?
+  data_resolucao DateTime?
 
-  observacoes      String?        @db.Text
+  observacoes String? @db.Text
 
-  createdAt        DateTime       @default(now())
-  updatedAt        DateTime       @default(now()) @updatedAt
+  createdAt DateTime @default(now())
+  updatedAt DateTime @default(now()) @updatedAt
 
-  agendamento      agendamento    @relation(fields: [agendamentoId], references: [id], onDelete: Cascade)
-  convenio         Convenio?      @relation(fields: [convenioId], references: [id], onDelete: SetNull)
-  historico        GlosaHistorico[]
+  agendamento       agendamento?       @relation(fields: [agendamentoId], references: [id], onDelete: Cascade)
+  convenio          Convenio?          @relation(fields: [convenioId], references: [id], onDelete: SetNull)
+  paciente          paciente?          @relation(fields: [pacienteId], references: [id], onDelete: SetNull)
+  demonstrativoGuia DemonstrativoGuia? @relation(fields: [demonstrativoGuiaId], references: [id], onDelete: SetNull)
+  historico         GlosaHistorico[]
 
+  @@unique([tenantId, chave_guia])
   @@index([tenantId])
   @@index([tenantId, status])
   @@index([tenantId, convenioId])
   @@index([agendamentoId])
+  @@index([tenantId, prazo_recurso])
   @@map("glosas")
 }
 
 model GlosaHistorico {
-  id               String      @id @default(uuid())
-  glosaId          String
-  tenantId         String
-  status_anterior  StatusGlosa?
-  status_novo      StatusGlosa
-  titulo           String
-  descricao        String      @db.Text
-  usuario_nome     String
-  usuario_id       String
-  createdAt        DateTime    @default(now())
+  id              String       @id @default(uuid())
+  glosaId         String
+  tenantId        String
+  status_anterior StatusGlosa?
+  status_novo     StatusGlosa
+  titulo          String
+  descricao       String       @db.Text
+  usuario_nome    String
+  usuario_id      String
+  createdAt       DateTime     @default(now())
 
-  glosa            Glosa       @relation(fields: [glosaId], references: [id], onDelete: Cascade)
+  glosa Glosa @relation(fields: [glosaId], references: [id], onDelete: Cascade)
 
   @@index([glosaId])
   @@index([tenantId])
@@ -1893,34 +1927,35 @@ model GlosaHistorico {
 // ========================================
 
 enum StatusConciliacao {
-  CONCILIADO        // guia casada, sem glosa
-  CONCILIADO_GLOSA  // guia casada, com glosa
-  NAO_ENCONTRADO    // guia do demonstrativo sem atendimento correspondente
+  CONCILIADO // guia casada, sem glosa
+  CONCILIADO_GLOSA // guia casada, com glosa
+  NAO_ENCONTRADO // guia do demonstrativo sem atendimento correspondente
+  REVISAR // guia sem senha com mais de um atendimento possível (mesmo paciente, mesmo dia)
 }
 
 model DemonstrativoImportacao {
-  id                    String   @id @default(uuid())
-  tenantId              String
-  convenioId            String?
-  nome_arquivo          String
-  tipo_demonstrativo    String   // DEMONSTRATIVO_PAGAMENTO | DEMONSTRATIVO_ANALISE_CONTA
-  numero_demonstrativo  String?
-  operadora_nome        String?
-  registro_ans          String?
-  data_emissao          DateTime?
-  valor_informado_total Decimal? @db.Decimal(12, 2)
-  valor_processado_total Decimal? @db.Decimal(12, 2)
-  valor_liberado_total  Decimal? @db.Decimal(12, 2)
-  valor_glosa_total     Decimal? @db.Decimal(12, 2)
-  total_guias           Int      @default(0)
-  guias_conciliadas     Int      @default(0)
-  guias_nao_encontradas Int      @default(0)
-  importado_por         String
-  importado_por_nome    String
-  createdAt             DateTime @default(now())
+  id                     String    @id @default(uuid())
+  tenantId               String
+  convenioId             String?
+  nome_arquivo           String
+  tipo_demonstrativo     String // DEMONSTRATIVO_PAGAMENTO | DEMONSTRATIVO_ANALISE_CONTA
+  numero_demonstrativo   String?
+  operadora_nome         String?
+  registro_ans           String?
+  data_emissao           DateTime?
+  valor_informado_total  Decimal?  @db.Decimal(12, 2)
+  valor_processado_total Decimal?  @db.Decimal(12, 2)
+  valor_liberado_total   Decimal?  @db.Decimal(12, 2)
+  valor_glosa_total      Decimal?  @db.Decimal(12, 2)
+  total_guias            Int       @default(0)
+  guias_conciliadas      Int       @default(0)
+  guias_nao_encontradas  Int       @default(0)
+  importado_por          String
+  importado_por_nome     String
+  createdAt              DateTime  @default(now())
 
-  convenio              Convenio?            @relation(fields: [convenioId], references: [id], onDelete: SetNull)
-  guias                 DemonstrativoGuia[]
+  convenio Convenio?           @relation(fields: [convenioId], references: [id], onDelete: SetNull)
+  guias    DemonstrativoGuia[]
 
   @@index([tenantId])
   @@index([tenantId, createdAt])
@@ -1928,10 +1963,10 @@ model DemonstrativoImportacao {
 }
 
 model DemonstrativoGuia {
-  id                    String            @id @default(uuid())
-  tenantId              String
-  demonstrativoId       String
-  agendamentoId         String?           // atendimento casado na conciliação
+  id              String  @id @default(uuid())
+  tenantId        String
+  demonstrativoId String
+  agendamentoId   String? // atendimento casado na conciliação
 
   numero_guia_prestador String?
   numero_guia_operadora String?
@@ -1939,23 +1974,196 @@ model DemonstrativoGuia {
   numero_carteira       String?
   data_realizacao       DateTime?
 
-  valor_informado       Decimal           @db.Decimal(10, 2) @default(0)
-  valor_processado      Decimal           @db.Decimal(10, 2) @default(0)
-  valor_liberado        Decimal           @db.Decimal(10, 2) @default(0)
-  valor_glosa           Decimal           @db.Decimal(10, 2) @default(0)
-  situacao              String?
-  codigo_glosa          String?
-  descricao_glosa       String?
+  valor_informado  Decimal @default(0) @db.Decimal(10, 2)
+  valor_processado Decimal @default(0) @db.Decimal(10, 2)
+  valor_liberado   Decimal @default(0) @db.Decimal(10, 2)
+  valor_glosa      Decimal @default(0) @db.Decimal(10, 2)
+  situacao         String?
+  codigo_glosa     String?
+  descricao_glosa  String?
 
-  status_conciliacao    StatusConciliacao @default(NAO_ENCONTRADO)
-  createdAt             DateTime          @default(now())
+  status_conciliacao StatusConciliacao @default(NAO_ENCONTRADO)
+  createdAt          DateTime          @default(now())
 
-  demonstrativo         DemonstrativoImportacao @relation(fields: [demonstrativoId], references: [id], onDelete: Cascade)
-  agendamento           agendamento?            @relation(fields: [agendamentoId], references: [id], onDelete: SetNull)
+  demonstrativo DemonstrativoImportacao @relation(fields: [demonstrativoId], references: [id], onDelete: Cascade)
+  agendamento   agendamento?            @relation(fields: [agendamentoId], references: [id], onDelete: SetNull)
+  glosa         Glosa?
 
   @@index([tenantId])
   @@index([demonstrativoId])
   @@index([senha])
   @@index([agendamentoId])
   @@map("demonstrativo_guias")
+}
+
+// ========================================
+// INTEGRAÇÃO SAP — Módulo 30 (configuração por clínica)
+// ========================================
+
+enum AmbienteSap {
+  HOMOLOGACAO
+  PRODUCAO
+}
+
+enum AgrupamentoPedidoSap {
+  POR_ATENDIMENTO // um pedido por atendimento
+  POR_CLIENTE // um pedido por cliente/fornecedor, uma linha por atendimento
+}
+
+/// Configuração da integração com o SAP, uma por clínica (página /configuracoes).
+/// Nada da integração fica fixo no código: URL, credenciais e padrões vêm daqui.
+/// Senha e token são CIFRADOS (AES-256-GCM, chave CONFIG_SECRET_KEY) e nunca
+/// voltam para o navegador.
+model IntegracaoSap {
+  id       String @id @default(uuid())
+  tenantId String @unique // uma configuração por clínica
+
+  // Conexão
+  ativo                 Boolean     @default(false)
+  ambiente              AmbienteSap @default(HOMOLOGACAO)
+  url_homologacao       String?
+  url_producao          String?
+  tempo_limite_segundos Int         @default(30)
+
+  // Credenciais (cifradas)
+  usuario         String?
+  senha_cifrada   String?   @db.Text
+  token_cifrado   String?   @db.Text
+  token_expira_em DateTime?
+
+  // Padrões dos pedidos (mapeamento definido em 29/11/2026 — plano do Módulo 30)
+  bpl_padrao             Int? // filial SAP (bpL_IDAssignedToInvoice) — usada em TODOS os pedidos por ora
+  centro_custo_padrao    String? // sem uso: costingCode vem do convênio/paciente (externo 2)
+  centro_custo_2_padrao  String? // sem uso: costingCode2 vem do procedimento (codigo_externo)
+  projeto_padrao         String? // projectCode
+  item_padrao            String? // itemCode das linhas do Pedido de Venda (Item PV)
+  item_pedido_compra     String? // itemCode das linhas do Pedido de Compra (Item PC)
+  usage_convenio         Int? // utilização no Pedido de Venda de convênio
+  usage_particular       Int? // utilização no Pedido de Venda particular
+  vencimento_padrao_dias Int                  @default(30) // convênio sem prazo de pagamento e particular
+  agrupamento            AgrupamentoPedidoSap @default(POR_CLIENTE)
+  prefixo_referencia     String               @default("CALEIDO") // identifica a origem no `comments`
+
+  // Último teste de conexão
+  ultimo_teste_em       DateTime?
+  ultimo_teste_ok       Boolean?
+  ultimo_teste_mensagem String?
+
+  // Auditoria
+  atualizado_por      String?
+  atualizado_por_nome String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @default(now()) @updatedAt
+
+  @@map("integracoes_sap")
+}
+
+// ───── Status financeiro do atendimento (Módulo 30) ─────
+
+enum StatusFinanceiro {
+  EM_ABERTO // finalizado, nada feito ainda
+  DS // convênio: enviado no demonstrativo de serviço, aguardando o XML
+  CONCILIADO // convênio: XML confirmou o pagamento (ou glosa recuperada/acatada)
+  GLOSADO // convênio: XML glosou (total ou parcial)
+  FINALIZADO // particular: pago pelo paciente/responsável
+}
+
+enum OrigemStatusFinanceiro {
+  MANUAL // alterado na página, em lote ou individual
+  XML // processamento do demonstrativo de glosas
+  GLOSA // mudança de status na gestão de glosas
+}
+
+// Histórico de cada mudança de status financeiro — quem, quando e por quê.
+model HistoricoStatusFinanceiro {
+  id              String                 @id @default(uuid())
+  tenantId        String
+  agendamentoId   String
+  status_anterior StatusFinanceiro
+  status_novo     StatusFinanceiro
+  origem          OrigemStatusFinanceiro
+  usuario_id      String?
+  usuario_nome    String?
+  observacao      String?                @db.Text
+  createdAt       DateTime               @default(now())
+
+  agendamento agendamento @relation(fields: [agendamentoId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId])
+  @@index([agendamentoId, createdAt])
+  @@map("historico_status_financeiro")
+}
+
+// ───── Envios ao SAP (Módulo 30, Fase 3) ─────
+
+enum TipoDocumentoSap {
+  PV // Pedido de Venda (faturamento)
+  PC // Pedido de Compra (repasse)
+}
+
+enum EstadoDocumentoSap {
+  ENVIANDO // reservado, POST em andamento
+  ENVIADO // SAP devolveu docNum
+  ERRO // SAP recusou (400/422) — atendimentos liberados para reenvio
+  INCERTO // sem resposta / 5xx: pode ter sido criado — confirmar no SAP antes de reenviar
+}
+
+// Um pedido enviado ao SAP. O número do envio vai no `comments` (CALEIDO-000123).
+model SapDocumento {
+  id                   String             @id @default(uuid())
+  tenantId             String
+  numero               Int // sequência do envio por clínica
+  tipo                 TipoDocumentoSap
+  ambiente             AmbienteSap
+  card_code            String
+  parceiro_nome        String
+  bpl_id               Int
+  referencia           String // `comments` enviado
+  valor_total          Decimal            @db.Decimal(12, 2)
+  estado               EstadoDocumentoSap @default(ENVIANDO)
+  doc_num              Int?
+  status_sap           String? // texto cru da consulta ("Fechado", "Aberto"...)
+  cancelado            Boolean            @default(false)
+  status_consultado_em DateTime?
+  payload              Json
+  resposta             String?            @db.Text // corpo cru da resposta (sem segredo)
+  erro                 String?            @db.Text
+  enviado_por          String?
+  enviado_por_nome     String?
+  enviado_em           DateTime           @default(now())
+  createdAt            DateTime           @default(now())
+  updatedAt            DateTime           @default(now()) @updatedAt
+
+  itens SapDocumentoItem[]
+
+  @@unique([tenantId, numero])
+  @@index([tenantId, tipo, estado])
+  @@index([tenantId, doc_num])
+  @@map("sap_documentos")
+}
+
+// Uma linha do pedido = um atendimento. O valor fica congelado no envio.
+model SapDocumentoItem {
+  id             String           @id @default(uuid())
+  tenantId       String
+  sapDocumentoId String
+  agendamentoId  String
+  tipo           TipoDocumentoSap
+  linha          Int // posição em documentLines
+  valor          Decimal          @db.Decimal(10, 2)
+  ativo          Boolean          @default(true)
+  // "<agendamentoId>:<tipo>" enquanto ativo, null quando liberado (erro/cancelado).
+  // Único: o BANCO impede o mesmo atendimento em dois pedidos ativos do mesmo tipo.
+  chave_ativa    String?          @unique
+  createdAt      DateTime         @default(now())
+  updatedAt      DateTime         @default(now()) @updatedAt
+
+  documento   SapDocumento @relation(fields: [sapDocumentoId], references: [id], onDelete: Cascade)
+  // Restrict: atendimento com pedido no SAP não pode ser apagado (rastro financeiro)
+  agendamento agendamento  @relation(fields: [agendamentoId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId])
+  @@index([agendamentoId, tipo, ativo])
+  @@index([sapDocumentoId])
+  @@map("sap_documento_itens")
 }

@@ -10,7 +10,13 @@ import {
   Table, TableBody, TableCell, TableHead,
   TableHeader, TableRow,
 } from "@/components/ui/table";
-import { Landmark, Search, Loader2 } from "lucide-react";
+import { Crown, Landmark, Search, Loader2 } from "lucide-react";
+import {
+  AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription,
+  AlertDialogFooter, AlertDialogHeader, AlertDialogTitle,
+} from "@/components/ui/alert-dialog";
+import { usePermissions } from "@/hooks/usePermissions";
+import { apiPost } from "@/lib/api";
 import { useToast } from "@/hooks/use-toast";
 import { NovaFilialDialog } from "@/components/filiais/nova-filial-dialog";
 import { EditarFilialDialog } from "@/components/filiais/editar-filial-dialog";
@@ -18,7 +24,7 @@ import { ExcluirFilialDialog } from "@/components/filiais/excluir-filial-dialog"
 import { useFilial } from "@/hooks/useFilial";
 import { formatCNPJ } from "@/lib/masks";
 import type { Filial } from "@/types/filial";
-import { PageHeader, Panel, StatCard, SearchField } from "@/components/kit";
+import { IconButton, PageHeader, Panel, StatCard, StatusPill, SearchField } from "@/components/kit";
 
 export default function FiliaisPage() {
   const { user, isAuthenticated } = useAuth();
@@ -28,6 +34,10 @@ export default function FiliaisPage() {
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
   const [error, setError] = useState<string | null>(null);
+  const { can } = usePermissions();
+  const podeEditar = can("filiais", "UPDATE");
+  const [novaMatriz, setNovaMatriz] = useState<Filial | null>(null);
+  const [definindo, setDefinindo] = useState(false);
 
   const breadcrumbs = [
     { label: "Dashboard", href: "/dashboard" },
@@ -69,6 +79,25 @@ export default function FiliaisPage() {
   const handleSuccess = () => {
     fetchFiliais();
     refreshFiliais();
+  };
+
+  const matrizAtual = filiais.find((f) => f.matriz) ?? null;
+
+  const confirmarMatriz = async () => {
+    if (!novaMatriz) return;
+    setDefinindo(true);
+    try {
+      const res = await apiPost(`/api/filiais/${novaMatriz.id}/matriz`);
+      const d: { success: boolean; error?: string } = await res.json();
+      if (!res.ok || !d.success) throw new Error(d.error || "Não foi possível definir a matriz");
+      toast({ title: `${novaMatriz.nome} agora é a matriz` });
+      setNovaMatriz(null);
+      handleSuccess();
+    } catch (e) {
+      toast({ title: "Erro", description: e instanceof Error ? e.message : "", variant: "destructive" });
+    } finally {
+      setDefinindo(false);
+    }
   };
 
   const filtered = filiais.filter((f) => {
@@ -131,6 +160,11 @@ export default function FiliaisPage() {
           <Panel
             icone={<Landmark />}
             titulo={<>Filiais Cadastradas {!loading && ( <Badge variant="secondary" className="ml-2"> {filtered.length} de {total} </Badge> )}</>}
+            subtitulo={
+              !loading && !filiais.some((f) => f.matriz)
+                ? "Nenhuma filial está marcada como matriz. Use o ícone de coroa na unidade que é a sede da clínica."
+                : "A matriz é a sede da clínica: não pode ser excluída nem desativada."
+            }
           >
 
             {error && (
@@ -196,6 +230,7 @@ export default function FiliaisPage() {
                             style={{ backgroundColor: filial.cor ?? "#3b82f6" }}
                           />
                           {filial.nome}
+                          {filial.matriz && <StatusPill tom="violet" ponto>Matriz</StatusPill>}
                         </div>
                       </TableCell>
                       <TableCell className="font-mono text-sm text-muted-foreground">
@@ -221,8 +256,19 @@ export default function FiliaisPage() {
                       </TableCell>
                       <TableCell className="text-right">
                         <div className="flex justify-end gap-2">
+                          {!filial.matriz && filial.ativo && podeEditar && (
+                            <IconButton
+                              className="size-9"
+                              aria-label={`Definir ${filial.nome} como matriz`}
+                              title="Definir como matriz"
+                              onClick={() => setNovaMatriz(filial)}
+                            >
+                              <Crown />
+                            </IconButton>
+                          )}
                           <EditarFilialDialog filial={filial} onSuccess={handleSuccess} />
-                          <ExcluirFilialDialog filial={filial} onSuccess={handleSuccess} />
+                          {/* A matriz não pode ser excluída nem desativada (o servidor também confere) */}
+                          {!filial.matriz && <ExcluirFilialDialog filial={filial} onSuccess={handleSuccess} />}
                         </div>
                       </TableCell>
                     </TableRow>
@@ -233,6 +279,33 @@ export default function FiliaisPage() {
             )}
           </Panel>
         </div>
+
+        <AlertDialog open={novaMatriz !== null} onOpenChange={(o) => !o && !definindo && setNovaMatriz(null)}>
+          <AlertDialogContent>
+            <AlertDialogHeader>
+              <AlertDialogTitle>Definir {novaMatriz?.nome} como matriz?</AlertDialogTitle>
+              <AlertDialogDescription>
+                {matrizAtual
+                  ? `${matrizAtual.nome} deixa de ser a matriz. `
+                  : ""}
+                A matriz é a sede da clínica e não pode ser excluída nem desativada. Nada mais muda: salas, pacientes e
+                atendimentos continuam nas suas unidades.
+              </AlertDialogDescription>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel disabled={definindo}>Cancelar</AlertDialogCancel>
+              <AlertDialogAction
+                disabled={definindo}
+                onClick={(e) => {
+                  e.preventDefault();
+                  confirmarMatriz();
+                }}
+              >
+                {definindo ? "Salvando..." : "Definir como matriz"}
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
       </MainLayout>
     </ProtectedRoute>
   );

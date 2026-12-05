@@ -3,6 +3,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { inicioDoMes } from "@/lib/datas-fuso";
 import { getAuthenticatedUser, isAdminUser } from "@/lib/auth/server";
+import { escopoPacientesSessao, filtroPacientesDoEscopo } from "@/lib/pacientes-da-agenda";
 import { registrarErroApi } from "@/lib/erro-prisma";
 
 // API para buscar estatísticas do dashboard
@@ -29,18 +30,24 @@ export async function GET(request: NextRequest) {
     const tenantId = user.tenant.id;
     const isAdmin = isAdminUser(user);
 
+    // Mesma regra da agenda e de Iniciar Sessão (SES-01): quem vê todas as
+    // agendas vê a clínica; o terapeuta, só os pacientes da própria agenda.
+    const escopo = await escopoPacientesSessao(user);
+    const dosPacientes = filtroPacientesDoEscopo(escopo);
+
     // Buscar estatísticas baseadas no perfil
     const stats: any = {};
+    stats.escopo = escopo.restrito ? (escopo.profissionalId ? "agenda" : "sem-profissional") : "todos";
 
     // 1. Total de Pacientes
     stats.totalPacientes = await prisma.paciente.count({
-      where: { tenantId },
+      where: { tenantId, ...dosPacientes },
     });
 
     // 2. Sessões em Andamento (Curriculum)
     stats.sessoesEmAndamento = await prisma.sessaoCurriculum.count({
       where: {
-        paciente: { tenantId },
+        paciente: { tenantId, ...dosPacientes },
         status: "EM_ANDAMENTO",
       },
     });
@@ -51,7 +58,7 @@ export async function GET(request: NextRequest) {
 
     stats.sessoesRealizadasMes = await prisma.sessaoCurriculum.count({
       where: {
-        paciente: { tenantId },
+        paciente: { tenantId, ...dosPacientes },
         status: "FINALIZADA",
         finalizada_em: {
           gte: inicioMes,
@@ -64,6 +71,7 @@ export async function GET(request: NextRequest) {
       where: {
         tenantId,
         status: "RASCUNHO",
+        paciente: { tenantId, ...dosPacientes },
       },
     });
 

@@ -79,7 +79,7 @@ export function ConciliacaoDetalhe({ demonstrativoId, open, onOpenChange }: Conc
 
             {/* Filtro por status */}
             <div className="flex flex-wrap gap-2">
-              {(["TODAS", "CONCILIADO", "CONCILIADO_GLOSA", "NAO_ENCONTRADO"] as FiltroStatus[]).map((s) => (
+              {(["TODAS", "CONCILIADO", "CONCILIADO_GLOSA", "NAO_ENCONTRADO", "REVISAR"] as FiltroStatus[]).map((s) => (
                 <Badge
                   key={s}
                   variant={filtro === s ? "default" : "outline"}

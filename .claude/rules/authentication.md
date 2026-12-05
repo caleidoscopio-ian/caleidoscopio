@@ -77,13 +77,14 @@ O `resource` DEVE ser o slug exato definido em `prisma/seed-rbac.ts`. Nunca inve
 | `curriculum` | Curriculum |
 | `avaliacoes` | Avaliações |
 | `evolucao` | Evolução/Fases |
-| `relatorios` | Relatórios |
+| `relatorios` | Relatórios — também Histórico de Atendimentos e `/financeiro`; `UPDATE` = `edit_status_financeiro` (mudar status financeiro em lote) e `send_sap` (Gerar Faturamento/Repasse/Conciliação no SAP) |
 | `terapeutas` | Profissionais/Terapeutas |
 | `salas` | Salas |
 | `procedimentos` | Procedimentos |
 | `usuarios` | Usuários |
 | `convenios` | Convênios |
 | `permissoes` | Permissões RBAC |
+| `configuracoes` | Configurações (`/configuracoes`) — action-keys `view_configuracoes` (VIEW) e `edit_configuracoes` (UPDATE); só admins no seed |
 
 ### API routes — hasPermission
 

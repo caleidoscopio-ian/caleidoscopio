@@ -3,6 +3,20 @@ import { prisma } from '@/lib/prisma'
 import { getAuthenticatedUser, hasPermission, isAdminUser } from '@/lib/auth/server'
 import { Prisma } from '@prisma/client'
 import { registrarErroApi } from "@/lib/erro-prisma";
+import { ErroCodigoSap, lerCodigoSap } from "@/lib/sap/codigos";
+
+/**
+ * Código SAP do item (Módulo 30) — opcional. PODE repetir entre procedimentos:
+ * vários procedimentos podem faturar pelo mesmo item genérico no SAP.
+ */
+function lerCodigoExterno(body: Record<string, unknown>): { valor: string | null | undefined } | { erro: string } {
+  try {
+    return { valor: lerCodigoSap(body.codigo_externo, 'Código SAP (item)') }
+  } catch (e) {
+    if (e instanceof ErroCodigoSap) return { erro: e.message }
+    throw e
+  }
+}
 
 export async function GET(request: NextRequest) {
   try {
@@ -84,11 +98,15 @@ export async function POST(request: NextRequest) {
       if (dup) return NextResponse.json({ success: false, error: 'Já existe um procedimento com este código' }, { status: 409 })
     }
 
+    const codigoExterno = lerCodigoExterno(body)
+    if ('erro' in codigoExterno) return NextResponse.json({ success: false, error: codigoExterno.erro }, { status: 400 })
+
     const procedimento = await prisma.procedimento.create({
       data: {
         tenantId: user.tenant.id,
         nome,
         codigo: codigo || null,
+        codigo_externo: codigoExterno.valor ?? null,
         descricao: descricao || null,
         valor: valor != null ? new Prisma.Decimal(valor) : null,
         valor_particular: valor_particular != null ? new Prisma.Decimal(valor_particular) : null,
@@ -144,11 +162,15 @@ export async function PUT(request: NextRequest) {
       if (dup) return NextResponse.json({ success: false, error: 'Já existe outro procedimento com este código' }, { status: 409 })
     }
 
+    const codigoExterno = lerCodigoExterno(body)
+    if ('erro' in codigoExterno) return NextResponse.json({ success: false, error: codigoExterno.erro }, { status: 400 })
+
     const updated = await prisma.procedimento.update({
       where: { id },
       data: {
         nome,
         codigo: codigo || null,
+        ...(codigoExterno.valor !== undefined ? { codigo_externo: codigoExterno.valor } : {}),
         descricao: descricao || null,
         valor: valor != null ? new Prisma.Decimal(valor) : null,
         valor_particular: valor_particular != null ? new Prisma.Decimal(valor_particular) : null,

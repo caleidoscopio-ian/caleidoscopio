@@ -356,6 +356,11 @@ export default function TerapeutaDetalhePage() {
                 <LinhaDado rotulo="CPF">
                   {profissional.cpf && <span className="tabular">{profissional.cpf}</span>}
                 </LinhaDado>
+                <LinhaDado rotulo="Fornecedor SAP">
+                  {profissional.codigo_fornecedor_sap && (
+                    <span className="tabular">{profissional.codigo_fornecedor_sap}</span>
+                  )}
+                </LinhaDado>
                 <LinhaDado rotulo="Cadastrado em">
                   <span className="tabular">
                     {format(new Date(profissional.createdAt), "dd/MM/yyyy", { locale: ptBR })}

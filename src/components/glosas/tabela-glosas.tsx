@@ -1,21 +1,42 @@
 "use client";
 
-import { Badge } from "@/components/ui/badge";
-import { Button } from "@/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "@/components/ui/tooltip";
-import { ChevronLeft, ChevronRight, Eye, Trash2 } from "lucide-react";
-import { PersonAvatar } from "@/components/kit";
+import { ChevronLeft, ChevronRight, Eye, FileX2, Trash2 } from "lucide-react";
+import { EstadoVazio, IconButton, PersonAvatar, StatusPill, type TomStatus } from "@/components/kit";
 import { format } from "date-fns";
 import { ptBR } from "date-fns/locale";
 import { cn } from "@/lib/utils";
-import { CATEGORIA_GLOSA_LABEL, STATUS_GLOSA_LABEL, STATUS_GLOSA_BADGE } from "@/types/glosa";
+import { CATEGORIA_GLOSA_LABEL, STATUS_GLOSA_LABEL } from "@/types/glosa";
 import { formatBRL } from "@/lib/preco-procedimento";
-import type { Glosa } from "@/types/glosa";
+import type { Glosa, StatusGlosa } from "@/types/glosa";
 
 function fmtDt(iso: string | null): string {
   if (!iso) return "—";
   return format(new Date(iso), "dd/MM/yyyy", { locale: ptBR });
+}
+
+const TOM_STATUS: Record<StatusGlosa, TomStatus> = {
+  PENDENTE: "warning",
+  EM_RECURSO: "info",
+  RECUPERADA: "success",
+  PARCIAL: "violet",
+  NEGADA: "danger",
+  ACATADA: "neutral",
+};
+
+/**
+ * Prazo de recurso — só importa enquanto a glosa está Pendente: depois de
+ * recorrer (ou acatar), o prazo deixou de ser risco.
+ */
+function PrazoRecurso({ g }: { g: Glosa }) {
+  if (g.status !== "PENDENTE" || g.dias_para_prazo === null) return <span className="text-ink-4">—</span>;
+  const d = g.dias_para_prazo;
+  const data = g.prazo_recurso ? fmtDt(g.prazo_recurso) : "";
+  if (d < 0) return <StatusPill tom="danger" ponto title={`Venceu em ${data}`}>Vencida há {-d} {-d === 1 ? "dia" : "dias"}</StatusPill>;
+  if (d === 0) return <StatusPill tom="danger" ponto title={data}>Vence hoje</StatusPill>;
+  if (d <= 7) return <StatusPill tom="warning" ponto title={data}>Vence em {d} {d === 1 ? "dia" : "dias"}</StatusPill>;
+  return <span className="tabular text-ink-3" title={data}>{d} dias</span>;
 }
 
 interface TabelaGlosasProps {
@@ -31,94 +52,104 @@ interface TabelaGlosasProps {
 export function TabelaGlosas({ glosas, total, page, pageSize, onPage, onDetalhe, onExcluir }: TabelaGlosasProps) {
   const totalPages = Math.max(1, Math.ceil(total / pageSize));
 
+  if (glosas.length === 0) {
+    return (
+      <div className="py-8">
+        <EstadoVazio
+          icone={<FileX2 />}
+          titulo="Nenhuma glosa encontrada"
+          texto="Ajuste o período, a situação ou os status nos filtros acima."
+        />
+      </div>
+    );
+  }
+
   return (
     <TooltipProvider>
-      <div className="space-y-2">
+      <div className="space-y-3">
         <div className="overflow-x-auto">
-          <Table className="text-xs min-w-[1100px]">
+          <Table className="min-w-[1240px] text-[0.82rem]">
             <TableHeader>
               <TableRow>
-                <TableHead className="w-24">Data Glosa</TableHead>
-                <TableHead className="w-24">Dt. Atend.</TableHead>
-                <TableHead className="min-w-[140px]">Paciente</TableHead>
-                <TableHead className="min-w-[120px]">Profissional</TableHead>
-                <TableHead className="min-w-[120px]">Procedimento</TableHead>
-                <TableHead className="w-28">Convênio</TableHead>
-                <TableHead className="w-28">Categoria</TableHead>
-                <TableHead className="w-24">Status</TableHead>
-                <TableHead className="w-24 text-right">Cobrado</TableHead>
-                <TableHead className="w-24 text-right">Glosado</TableHead>
-                <TableHead className="w-24 text-right">Recuperado</TableHead>
-                <TableHead className="w-20 text-right">Ações</TableHead>
+                <TableHead>Data glosa</TableHead>
+                <TableHead>Paciente</TableHead>
+                <TableHead>Atendimento</TableHead>
+                <TableHead>Convênio</TableHead>
+                <TableHead>Categoria</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead>Prazo recurso</TableHead>
+                <TableHead className="text-right">Cobrado</TableHead>
+                <TableHead className="text-right">Glosado</TableHead>
+                <TableHead className="text-right">Recuperado</TableHead>
+                <TableHead className="text-right">Ações</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
-              {glosas.length === 0 && (
-                <TableRow>
-                  <TableCell colSpan={12} className="text-center py-12 text-muted-foreground">
-                    Nenhuma glosa encontrada para os filtros selecionados.
-                  </TableCell>
-                </TableRow>
-              )}
               {glosas.map((g) => {
-                const badgeClass = STATUS_GLOSA_BADGE[g.status] ?? "bg-surface-sunken border-border text-ink";
                 const saldoPendente = g.valor_recuperado === null && g.status !== "ACATADA" && g.status !== "NEGADA";
-
                 return (
-                  <TableRow key={g.id} className="hover:bg-muted/30">
-                    <TableCell className="font-medium">{fmtDt(g.data_glosa)}</TableCell>
-                    <TableCell className="text-muted-foreground">{fmtDt(g.data_atendimento)}</TableCell>
+                  <TableRow key={g.id}>
                     <TableCell>
-  <div className="flex min-w-0 items-center gap-2.5">
-    <PersonAvatar nome={g.paciente.nome} tamanho={32} />
-    <span className="truncate font-semibold text-ink">{g.paciente.nome}</span>
-  </div>
-</TableCell>
-                    <TableCell className="text-muted-foreground">{g.profissional?.nome ?? "—"}</TableCell>
+                      <span className="tabular font-medium text-ink">{fmtDt(g.data_glosa)}</span>
+                    </TableCell>
                     <TableCell>
-                      {g.procedimento ? (
-                        <div>
-                          <div>{g.procedimento.nome}</div>
-                          {g.procedimento.codigo && <div className="font-mono text-[10px] text-muted-foreground">{g.procedimento.codigo}</div>}
+                      <div className="flex min-w-[12rem] items-center gap-2.5">
+                        <PersonAvatar nome={g.paciente.nome} tamanho={34} />
+                        <div className="min-w-0 space-y-1">
+                          <span className={cn("block truncate font-semibold", g.paciente_identificado ? "text-ink" : "text-ink-3")}>
+                            {g.paciente.nome}
+                          </span>
+                          {g.sem_vinculo && <StatusPill tom="violet">Sem atendimento</StatusPill>}
                         </div>
-                      ) : <span className="text-muted-foreground">—</span>}
+                      </div>
                     </TableCell>
-                    <TableCell className="text-brand">{g.convenio?.nome ?? <span className="text-muted-foreground">Particular</span>}</TableCell>
+                    {/* Atendimento: data + profissional + procedimento numa coluna só */}
                     <TableCell>
-                      <span className="text-xs">{CATEGORIA_GLOSA_LABEL[g.categoria]}</span>
+                      <div className="min-w-[10rem] space-y-0.5">
+                        <span className="tabular block text-ink">{fmtDt(g.data_atendimento)}</span>
+                        <span className="block truncate text-xs text-ink-3">
+                          {[g.profissional?.nome, g.procedimento?.nome].filter(Boolean).join(" · ") || "—"}
+                        </span>
+                      </div>
                     </TableCell>
                     <TableCell>
-                      <Badge variant="outline" className={cn("text-xs px-1.5 py-0.5 border", badgeClass)}>
+                      {g.convenio ? <StatusPill tom="info">{g.convenio.nome}</StatusPill> : <StatusPill tom="neutral">Particular</StatusPill>}
+                    </TableCell>
+                    <TableCell>
+                      <StatusPill tom="neutral">{CATEGORIA_GLOSA_LABEL[g.categoria]}</StatusPill>
+                    </TableCell>
+                    <TableCell>
+                      <StatusPill tom={TOM_STATUS[g.status] ?? "neutral"} ponto>
                         {STATUS_GLOSA_LABEL[g.status]}
-                      </Badge>
+                      </StatusPill>
                     </TableCell>
-                    <TableCell className="text-right tabular-nums">{formatBRL(g.valor_cobrado)}</TableCell>
-                    <TableCell className="text-right tabular-nums font-medium text-danger-ink">{formatBRL(g.valor_glosado)}</TableCell>
-                    <TableCell className="text-right tabular-nums">
+                    <TableCell><PrazoRecurso g={g} /></TableCell>
+                    <TableCell className="tabular text-right text-ink-2">{formatBRL(g.valor_cobrado)}</TableCell>
+                    <TableCell className="tabular text-right font-semibold text-danger-ink">{formatBRL(g.valor_glosado)}</TableCell>
+                    <TableCell className="tabular text-right">
                       {g.valor_recuperado !== null ? (
-                        <span className="text-success-ink font-medium">{formatBRL(g.valor_recuperado)}</span>
+                        <span className="font-semibold text-success-ink">{formatBRL(g.valor_recuperado)}</span>
                       ) : saldoPendente ? (
-                        <span className="text-muted-foreground">—</span>
+                        <span className="text-ink-4">—</span>
                       ) : (
                         <span className="text-ink-3">R$ 0,00</span>
                       )}
                     </TableCell>
                     <TableCell className="text-right">
-                      <div className="flex items-center justify-end gap-1">
+                      <div className="flex items-center justify-end gap-1.5">
                         <Tooltip>
                           <TooltipTrigger asChild>
-                            <Button variant="ghost" size="icon" className="size-9" onClick={() => onDetalhe(g)} aria-label="Ver detalhes">
-                              <Eye className="h-3.5 w-3.5" />
-                            </Button>
+                            <IconButton className="size-9" onClick={() => onDetalhe(g)} aria-label="Ver detalhes e recurso">
+                              <Eye className="size-4" />
+                            </IconButton>
                           </TooltipTrigger>
                           <TooltipContent>Ver detalhes / recurso</TooltipContent>
                         </Tooltip>
                         <Tooltip>
                           <TooltipTrigger asChild>
-                            <Button variant="ghost" size="icon" className="size-9 text-destructive hover:text-destructive"
-                              onClick={() => onExcluir(g.id)} aria-label="Excluir glosa">
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </Button>
+                            <IconButton className="size-9 text-danger-ink" onClick={() => onExcluir(g.id)} aria-label="Excluir glosa">
+                              <Trash2 className="size-4" />
+                            </IconButton>
                           </TooltipTrigger>
                           <TooltipContent>Excluir glosa</TooltipContent>
                         </Tooltip>
@@ -131,19 +162,22 @@ export function TabelaGlosas({ glosas, total, page, pageSize, onPage, onDetalhe,
           </Table>
         </div>
 
-        <div className="flex items-center justify-between text-xs text-muted-foreground px-1">
-          <span>
-            {total === 0 ? "0 registros" : `${(page - 1) * pageSize + 1}–${Math.min(page * pageSize, total)} de ${total}`}
-          </span>
-          <div className="flex items-center gap-1">
-            <Button variant="outline" size="icon" className="size-9" onClick={() => onPage(page - 1)} disabled={page <= 1} aria-label="Anterior">
-              <ChevronLeft className="h-3.5 w-3.5" />
-            </Button>
-            <span className="px-2">{page} / {totalPages}</span>
-            <Button variant="outline" size="icon" className="size-9" onClick={() => onPage(page + 1)} disabled={page >= totalPages} aria-label="Próxima">
-              <ChevronRight className="h-3.5 w-3.5" />
-            </Button>
-          </div>
+        {/* Paginação no rodapé — "1 a 50 de 120" à esquerda, ‹ 1 / 3 › à direita */}
+        <div className="flex items-center justify-between gap-3 px-1">
+          <p className="tabular text-[0.8rem] text-ink-3">
+            {(page - 1) * pageSize + 1} a {Math.min(page * pageSize, total)} de {total}
+          </p>
+          {totalPages > 1 && (
+            <div className="flex items-center gap-2">
+              <IconButton aria-label="Página anterior" className="size-9" disabled={page <= 1} onClick={() => onPage(page - 1)}>
+                <ChevronLeft className="size-4" />
+              </IconButton>
+              <span className="tabular min-w-[3rem] text-center text-[0.8rem] text-ink-2">{page} / {totalPages}</span>
+              <IconButton aria-label="Próxima página" className="size-9" disabled={page >= totalPages} onClick={() => onPage(page + 1)}>
+                <ChevronRight className="size-4" />
+              </IconButton>
+            </div>
+          )}
         </div>
       </div>
     </TooltipProvider>

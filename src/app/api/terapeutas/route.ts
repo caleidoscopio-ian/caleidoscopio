@@ -10,6 +10,7 @@ import {
 import { TipoVinculoProfissional, EspecialidadeClinica, FuncaoAdministrativa, ConselhoProfissional } from "@prisma/client";
 import { resolverProfissionalIdsDaFilial } from "@/lib/filial-profissionais";
 import { registrarErroApi } from "@/lib/erro-prisma";
+import { ErroCodigoSap, lerCodigoSap } from "@/lib/sap/codigos";
 import { propagarIdentidadeAoManager } from "@/lib/sincronizar-usuario-manager";
 import { normalizarEmail, normalizarEmailOpcional } from "@/lib/email";
 
@@ -179,6 +180,7 @@ export async function GET(request: NextRequest) {
         conselho: true,
         numero_registro: true,
         uf_registro: true,
+        codigo_fornecedor_sap: true,
         salas_acesso: true,
         usuarioId: true,
         createdAt: true,
@@ -230,6 +232,7 @@ export async function GET(request: NextRequest) {
         conselho: profissional.conselho,
         numeroRegistro: profissional.numero_registro,
         ufRegistro: profissional.uf_registro,
+        codigoFornecedorSap: profissional.codigo_fornecedor_sap,
         roomAccess: profissional.salas_acesso,
         usuarioId: profissional.usuarioId,
         filialId: filialIdResolvido,
@@ -270,6 +273,32 @@ export async function GET(request: NextRequest) {
 }
 
 // API para criar novo terapeuta/profissional
+/**
+ * Código de fornecedor no SAP (Módulo 30) — opcional; não repete na clínica:
+ * dois profissionais com o mesmo fornecedor fariam o repasse de um sair para o outro.
+ */
+async function lerFornecedorSap(
+  body: Record<string, unknown>,
+  tenantId: string,
+  excetoId?: string
+): Promise<{ valor: string | null | undefined } | { erro: string; status: number }> {
+  let valor: string | null | undefined;
+  try {
+    valor = lerCodigoSap(body.codigoFornecedorSap, "Código de fornecedor SAP");
+  } catch (e) {
+    if (e instanceof ErroCodigoSap) return { erro: e.message, status: 400 };
+    throw e;
+  }
+  if (valor) {
+    const emUso = await prisma.profissional.findFirst({
+      where: { tenantId, ativo: true, codigo_fornecedor_sap: valor, ...(excetoId ? { id: { not: excetoId } } : {}) },
+      select: { nome: true },
+    });
+    if (emUso) return { erro: `O código de fornecedor SAP "${valor}" já está no cadastro de ${emUso.nome}`, status: 409 };
+  }
+  return { valor };
+}
+
 export async function POST(request: NextRequest) {
   try {
     console.log("📝 API Terapeutas - Criando novo terapeuta com autenticação...");
@@ -392,6 +421,9 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    const fornecedorSap = await lerFornecedorSap(body, user.tenant.id);
+    if ("erro" in fornecedorSap) return NextResponse.json({ error: fornecedorSap.erro }, { status: fornecedorSap.status });
+
     console.log(`📝 Criando terapeuta "${name}" para clínica "${user.tenant.name}"`);
 
     // Criar novo profissional associado à clínica do usuário
@@ -411,6 +443,7 @@ export async function POST(request: NextRequest) {
         conselho: conselho || null,
         numero_registro: numeroRegistro || null,
         uf_registro: ufRegistro || null,
+        codigo_fornecedor_sap: fornecedorSap.valor ?? null,
         salas_acesso: roomAccess || [],
         ativo: true,
       },
@@ -444,6 +477,7 @@ export async function POST(request: NextRequest) {
       conselho: newProfessional.conselho,
       numeroRegistro: newProfessional.numero_registro,
       ufRegistro: newProfessional.uf_registro,
+      codigoFornecedorSap: newProfessional.codigo_fornecedor_sap,
       roomAccess: newProfessional.salas_acesso,
       createdAt: newProfessional.createdAt.toISOString(),
       updatedAt: newProfessional.updatedAt.toISOString(),
@@ -688,6 +722,9 @@ export async function PUT(request: NextRequest) {
         )
       : undefined;
 
+    const fornecedorSap = await lerFornecedorSap(body, user.tenant.id, id);
+    if ("erro" in fornecedorSap) return NextResponse.json({ error: fornecedorSap.erro }, { status: fornecedorSap.status });
+
     // Atualizar profissional — só sobrescreve campos enviados explicitamente no body
     const updatedProfessional = await prisma.profissional.update({
       where: { id: id },
@@ -705,6 +742,7 @@ export async function PUT(request: NextRequest) {
         ...(ufRegistro !== undefined ? { uf_registro: ufRegistro || null } : {}),
         ...(especialidadeLegado !== undefined ? { especialidade: especialidadeLegado } : {}),
         ...(registroLegado !== undefined ? { registro_profissional: registroLegado } : {}),
+        ...(fornecedorSap.valor !== undefined ? { codigo_fornecedor_sap: fornecedorSap.valor } : {}),
         salas_acesso: roomAccess || [],
       },
     });
@@ -726,6 +764,7 @@ export async function PUT(request: NextRequest) {
       conselho: updatedProfessional.conselho,
       numeroRegistro: updatedProfessional.numero_registro,
       ufRegistro: updatedProfessional.uf_registro,
+      codigoFornecedorSap: updatedProfessional.codigo_fornecedor_sap,
       roomAccess: updatedProfessional.salas_acesso,
       createdAt: updatedProfessional.createdAt.toISOString(),
       updatedAt: updatedProfessional.updatedAt.toISOString(),

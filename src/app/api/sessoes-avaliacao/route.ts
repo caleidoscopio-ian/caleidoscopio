@@ -1,9 +1,10 @@
 /* eslint-disable @typescript-eslint/no-explicit-any */
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
-import { getAuthenticatedUser, hasPermission, isAdminUser } from "@/lib/auth/server";
+import { getAuthenticatedUser, hasPermission } from "@/lib/auth/server";
 import { randomUUID } from "crypto";
 import { registrarErroApi } from "@/lib/erro-prisma";
+import { profissionalDaSessao } from "@/lib/pacientes-da-agenda";
 
 // API para iniciar uma sessão de avaliação
 export async function POST(request: NextRequest) {
@@ -36,6 +37,7 @@ export async function POST(request: NextRequest) {
 
     const body = await request.json();
     const { pacienteId, avaliacaoId } = body;
+    const agendamentoId = typeof body.agendamentoId === "string" ? body.agendamentoId : null;
 
     // Validações básicas
     if (!pacienteId || !avaliacaoId) {
@@ -95,47 +97,19 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    // Buscar profissional vinculado ao usuário
-    let profissional = await prisma.profissional.findFirst({
-      where: {
-        usuarioId: user.id,
-        tenantId: user.tenant.id,
-        ativo: true,
-      },
-    });
-
-    // Se não encontrou profissional vinculado e o usuário é Admin, buscar o profissional do paciente
-    if (!profissional && isAdminUser(user)) {
-      // Buscar profissional vinculado ao paciente
-      if (paciente.profissionalId) {
-        profissional = await prisma.profissional.findFirst({
-          where: {
-            id: paciente.profissionalId,
-            tenantId: user.tenant.id,
-            ativo: true,
-          },
-        });
-      }
-
-      // Se ainda não encontrou, buscar qualquer profissional ativo da clínica
-      if (!profissional) {
-        profissional = await prisma.profissional.findFirst({
-          where: {
-            tenantId: user.tenant.id,
-            ativo: true,
-          },
-        });
-      }
+    // Terapeuta da sessão = quem está logado; terapeuta só aplica avaliação em
+    // paciente da própria agenda (SES-01). Admin sem profissional próprio usa o
+    // profissional do agendamento mais recente — não mais "qualquer um da clínica".
+    const resolucao = await profissionalDaSessao(user, pacienteId, agendamentoId);
+    if (!resolucao.ok) {
+      return NextResponse.json({ success: false, error: resolucao.error }, { status: resolucao.status });
     }
-
+    const profissional = await prisma.profissional.findFirst({
+      where: { id: resolucao.profissionalId, tenantId: user.tenant.id },
+      select: { id: true, nome: true },
+    });
     if (!profissional) {
-      return NextResponse.json(
-        {
-          error:
-            "Profissional não encontrado. Verifique se seu usuário está vinculado a um profissional ou se há profissionais cadastrados na clínica.",
-        },
-        { status: 404 }
-      );
+      return NextResponse.json({ success: false, error: "Profissional não encontrado" }, { status: 404 });
     }
 
     // Verificar se existe sessão EM_ANDAMENTO para este paciente/terapeuta

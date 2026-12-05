@@ -29,6 +29,7 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
+import { SecaoIntegracaoSap } from "@/components/sap/secao-integracao-sap";
 import { Checkbox } from "@/components/ui/checkbox";
 import {
   Select,
@@ -128,6 +129,10 @@ const pacienteSchema = z.object({
 
   // Campo opcional - Profissional responsável
   profissionalId: z.string().optional(),
+
+  // Integração SAP (Módulo 30) — opcionais
+  codigo_externo_1: z.string().max(50, "No máximo 50 caracteres").optional(),
+  codigo_externo_2: z.string().max(50, "No máximo 50 caracteres").optional(),
 });
 
 type PacienteFormData = z.infer<typeof pacienteSchema>;
@@ -170,6 +175,8 @@ export function NovoPacienteForm({ onSuccess }: NovoPacienteFormProps) {
       convenios: [],
       cor_agenda: "#4ECDC4",
       profissionalId: "",
+      codigo_externo_1: "",
+      codigo_externo_2: "",
     },
   });
 
@@ -324,6 +331,8 @@ export function NovoPacienteForm({ onSuccess }: NovoPacienteFormProps) {
         estado_civil: data.estado_civil || undefined,
         responsaveis: data.responsaveis,
         convenios: data.convenios,
+        codigo_externo_1: data.codigo_externo_1 || null,
+        codigo_externo_2: data.codigo_externo_2 || null,
         profissionalId: profissionalIdToUse,
         // Filial: admin envia a filial ativa no seletor global; não-admin usa a do perfil (server-side)
         filialId: filialAtiva?.id ?? null,
@@ -1090,6 +1099,38 @@ export function NovoPacienteForm({ onSuccess }: NovoPacienteFormProps) {
                 </div>
               ))}
             </div>
+
+            {/* Integração SAP (Módulo 30) */}
+            <SecaoIntegracaoSap descricao="Usados quando o atendimento é particular. Externo 1 identifica o paciente como cliente no SAP (cardCode); Externo 2 é o centro de custo (costingCode).">
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <FormField
+                  control={form.control}
+                  name="codigo_externo_1"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Código Externo 1</FormLabel>
+                      <FormControl>
+                        <Input placeholder="Ex.: C000123" maxLength={50} {...field} value={field.value ?? ""} />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="codigo_externo_2"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Código Externo 2 (centro de custo)</FormLabel>
+                      <FormControl>
+                        <Input maxLength={50} {...field} value={field.value ?? ""} />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              </div>
+            </SecaoIntegracaoSap>
 
             {/* Botões */}
             <div className="flex justify-end gap-2 pt-4 border-t">

@@ -14,6 +14,7 @@ import {
   Form, FormControl, FormField, FormItem, FormLabel, FormMessage,
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
+import { SecaoIntegracaoSap } from "@/components/sap/secao-integracao-sap";
 import { Textarea } from "@/components/ui/textarea";
 import { Switch } from "@/components/ui/switch";
 import {
@@ -49,6 +50,7 @@ export function ProcedimentoFormDialog({ procedimento, open, onOpenChange, onSuc
     defaultValues: {
       nome: "",
       codigo: "",
+      codigo_externo: "",
       descricao: "",
       especialidade: null,
       requer_autorizacao: false,
@@ -69,6 +71,7 @@ export function ProcedimentoFormDialog({ procedimento, open, onOpenChange, onSuc
       form.reset({
         nome: procedimento.nome,
         codigo: procedimento.codigo || "",
+        codigo_externo: procedimento.codigo_externo || "",
         descricao: procedimento.descricao || "",
         especialidade: procedimento.especialidade || null,
         duracao_padrao: procedimento.duracao_padrao ?? undefined,
@@ -80,7 +83,7 @@ export function ProcedimentoFormDialog({ procedimento, open, onOpenChange, onSuc
       });
     } else {
       form.reset({
-        nome: "", codigo: "", descricao: "",
+        nome: "", codigo: "", codigo_externo: "", descricao: "",
         especialidade: null, requer_autorizacao: false,
         duracao_padrao: undefined,
         observacoes: "", cor: null, icone: null, filialId: null,
@@ -257,6 +260,17 @@ export function ProcedimentoFormDialog({ procedimento, open, onOpenChange, onSuc
                 )} />
               </div>
             )}
+
+            {/* Integração SAP (Módulo 30) */}
+            <SecaoIntegracaoSap descricao="Vai no centro de custo 2 (costingCode2) de cada linha do pedido. Não é o código TUSS.">
+              <FormField control={form.control} name="codigo_externo" render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Código SAP (centro de custo 2)</FormLabel>
+                  <FormControl><Input placeholder="Ex.: SRV-ABA-30" maxLength={50} {...field} value={field.value ?? ""} /></FormControl>
+                  <FormMessage />
+                </FormItem>
+              )} />
+            </SecaoIntegracaoSap>
 
             <div className="flex justify-end gap-2 pt-2">
               <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>Cancelar</Button>

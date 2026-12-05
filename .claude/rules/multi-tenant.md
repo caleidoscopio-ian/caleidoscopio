@@ -15,8 +15,13 @@ TODA query a model tenant-specific DEVE incluir `tenantId` no filtro.
 
 Paciente, Profissional, Agendamento, Prontuario, Atividade, Curriculum, Avaliacao,
 Anamnese, Sala, Procedimento, Trilha, RelatorioClinico, Encaminhamento, PrescricaoMedica,
-Diagnostico, AnexoPaciente, GradeAtendimento, GradeSala, e todos os models de
+Diagnostico, AnexoPaciente, GradeAtendimento, GradeSala, IntegracaoSap,
+HistoricoStatusFinanceiro, SapDocumento, SapDocumentoItem, e todos os models de
 sessão/avaliação.
+
+`IntegracaoSap` tem `tenantId` **único** (uma configuração por clínica): ler com
+`findUnique({ where: { tenantId } })` e gravar com `upsert` pela mesma chave —
+o id nunca vem da requisição.
 
 ## Models públicos (sem tenantId)
 
@@ -103,6 +108,14 @@ Para liberar um caso já revisado, anotar na linha anterior à query:
 ```typescript
 // tenant-ok: id já validado contra o tenant na linha 42
 ```
+
+## Toda clínica tem pelo menos uma filial
+
+Desde 05/12/2026 a clínica sem nenhuma filial ganha a **Matriz** no primeiro
+acesso (`garantirMatriz`, `@/lib/filial-matriz`). Código novo pode contar com
+"existe ao menos uma filial" — mas registros antigos com `filialId` nulo
+continuam valendo "todas as filiais" (sala, paciente, procedimento): não
+trate nulo como erro.
 
 ## Filial não é tenant
 

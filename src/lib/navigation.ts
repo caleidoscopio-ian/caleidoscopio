@@ -33,6 +33,7 @@ import {
   Gauge,
   ReceiptText,
   FileX2,
+  ArrowLeftRight,
 } from "lucide-react";
 
 export interface SidebarItem {
@@ -76,6 +77,7 @@ export const PROFESSIONAL_ITEMS: SidebarItem[] = [
   { title: "Evolução", href: "/evolucao", icon: TrendingUp, requiredPermission: { resource: "evolucao", action: "VIEW" } },
 
   // Administração
+  { title: "Financeiro", href: "/financeiro", icon: ArrowLeftRight, requiredPermission: { resource: "relatorios", action: "VIEW" } },
   { title: "Relatórios", href: "/relatorios", icon: BarChart3, requiredPermission: { resource: "relatorios", action: "VIEW" } },
   { title: "Histórico de Atendimentos", href: "/historico-atendimentos", icon: ReceiptText, requiredPermission: { resource: "relatorios", action: "VIEW" } },
   { title: "Atendimentos Glosados", href: "/glosas", icon: FileX2, requiredPermission: { resource: "convenios", action: "VIEW" } },
@@ -93,7 +95,7 @@ export const PROFESSIONAL_GROUPS: Record<string, string[]> = {
   "Gestão de Usuários": ["Usuários", "Profissionais"],
   "Clínica": ["Pacientes", "Agenda", "Taxa de Ocupação", "Check-in", "Filiais", "Salas", "Convênios", "Procedimentos", "Registro de Sessão", "Anamneses"],
   "Atendimento": ["Iniciar Sessão", "Plano Terapêutico", "Atividades", "Avaliações", "Histórico de Sessões", "Evolução"],
-  "Administração": ["Relatórios", "Histórico de Atendimentos", "Atendimentos Glosados", "Permissões", "Configurações"],
+  "Administração": ["Financeiro", "Relatórios", "Histórico de Atendimentos", "Atendimentos Glosados", "Permissões", "Configurações"],
   "Perfil": ["Meu Perfil"],
 };
 

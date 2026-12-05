@@ -23,6 +23,7 @@ import {
   FormMessage,
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
+import { SecaoIntegracaoSap } from "@/components/sap/secao-integracao-sap";
 import { Textarea } from "@/components/ui/textarea";
 import {
   Select,
@@ -74,6 +75,8 @@ export function EditarConvenioDialog({
         nome_fantasia: convenio.nome_fantasia || "",
         cnpj: convenio.cnpj,
         registro_ans: convenio.registro_ans || "",
+        codigo_externo_1: convenio.codigo_externo_1 || "",
+        codigo_externo_2: convenio.codigo_externo_2 || "",
         tipo: convenio.tipo,
         status: convenio.status,
         telefone: convenio.telefone || "",
@@ -84,6 +87,7 @@ export function EditarConvenioDialog({
         contato_telefone: convenio.contato_telefone || "",
         contato_email: convenio.contato_email || "",
         prazo_pagamento_dias: convenio.prazo_pagamento_dias ?? null,
+        prazo_recurso_dias: convenio.prazo_recurso_dias ?? 30,
         dia_fechamento: convenio.dia_fechamento ?? null,
         dia_entrega_guias: convenio.dia_entrega_guias ?? null,
         percentual_repasse: convenio.percentual_repasse ?? null,
@@ -323,6 +327,19 @@ export function EditarConvenioDialog({
                 />
                 <FormField
                   control={form.control}
+                  name="prazo_recurso_dias"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Prazo de Recurso de Glosa (dias)</FormLabel>
+                      <FormControl>
+                        <Input type="number" min={1} max={365} placeholder="30" {...field} value={field.value ?? ''} />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
                   name="dia_fechamento"
                   render={({ field }) => (
                     <FormItem>
@@ -394,6 +411,38 @@ export function EditarConvenioDialog({
                 </FormItem>
               )}
             />
+
+            {/* Integração SAP (Módulo 30) */}
+            <SecaoIntegracaoSap descricao="Externo 1 identifica o convênio como cliente no SAP (cardCode). Externo 2 é o centro de custo (costingCode) dos pedidos de convênio.">
+              <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+                <FormField
+                  control={form.control}
+                  name="codigo_externo_1"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Código Externo 1</FormLabel>
+                      <FormControl>
+                        <Input placeholder="Ex.: C000045" maxLength={50} {...field} value={field.value ?? ""} />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+                <FormField
+                  control={form.control}
+                  name="codigo_externo_2"
+                  render={({ field }) => (
+                    <FormItem>
+                      <FormLabel>Código Externo 2 (centro de custo)</FormLabel>
+                      <FormControl>
+                        <Input maxLength={50} {...field} value={field.value ?? ""} />
+                      </FormControl>
+                      <FormMessage />
+                    </FormItem>
+                  )}
+                />
+              </div>
+            </SecaoIntegracaoSap>
 
             <div className="flex justify-end gap-2 pt-2">
               <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>

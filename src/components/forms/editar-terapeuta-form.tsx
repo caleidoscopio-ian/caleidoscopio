@@ -25,6 +25,7 @@ import {
   FormMessage,
 } from '@/components/ui/form'
 import { Input } from '@/components/ui/input'
+import { SecaoIntegracaoSap } from '@/components/sap/secao-integracao-sap'
 import {
   Select,
   SelectContent,
@@ -57,6 +58,7 @@ const terapeutaSchema = z.object({
   conselho: z.string().optional(),
   numeroRegistro: z.string().optional(),
   ufRegistro: z.string().optional(),
+  codigoFornecedorSap: z.string().max(50, 'No máximo 50 caracteres').optional(),
   cpf: z.string().optional().refine(
     (val) => !val || /^\d{11}$/.test(val.replace(/\D/g, '')),
     'CPF deve ter 11 dígitos'
@@ -92,6 +94,7 @@ interface Professional {
   conselho?: string | null
   numeroRegistro?: string | null
   ufRegistro?: string | null
+  codigoFornecedorSap?: string | null
   usuarioId?: string | null
   createdAt: string
   updatedAt: string
@@ -124,6 +127,7 @@ export function EditarTerapeutaForm({ professional, onSuccess }: EditarTerapeuta
       conselho: professional.conselho || '',
       numeroRegistro: professional.numeroRegistro || '',
       ufRegistro: professional.ufRegistro || '',
+      codigoFornecedorSap: professional.codigoFornecedorSap || '',
     },
   })
 
@@ -154,6 +158,8 @@ export function EditarTerapeutaForm({ professional, onSuccess }: EditarTerapeuta
         conselho: data.tipoVinculo === 'PROFISSIONAL_CLINICO' ? (data.conselho || null) : null,
         numeroRegistro: data.tipoVinculo === 'PROFISSIONAL_CLINICO' ? (data.numeroRegistro || null) : null,
         ufRegistro: data.tipoVinculo === 'PROFISSIONAL_CLINICO' ? (data.ufRegistro || null) : null,
+        // Vazio = limpar o código no SAP
+        codigoFornecedorSap: data.codigoFornecedorSap || null,
       }
 
       // Preparar headers com dados do usuário
@@ -461,6 +467,23 @@ export function EditarTerapeutaForm({ professional, onSuccess }: EditarTerapeuta
                 />
               </div>
             </div>
+
+            {/* Integração SAP (Módulo 30) */}
+            <SecaoIntegracaoSap descricao="Identifica o profissional como fornecedor no SAP, para o Pedido de Compra do repasse.">
+              <FormField
+                control={form.control}
+                name="codigoFornecedorSap"
+                render={({ field }) => (
+                  <FormItem>
+                    <FormLabel>Código de fornecedor SAP</FormLabel>
+                    <FormControl>
+                      <Input placeholder="Ex.: F000210" maxLength={50} {...field} value={field.value ?? ""} />
+                    </FormControl>
+                    <FormMessage />
+                  </FormItem>
+                )}
+              />
+            </SecaoIntegracaoSap>
 
             {/* Botões */}
             <div className="flex justify-end gap-2 pt-4 border-t">

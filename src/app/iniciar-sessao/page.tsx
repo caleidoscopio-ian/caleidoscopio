@@ -3,8 +3,8 @@
 
 "use client";
 
-import { useEffect, useState } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useEffect, useRef, useState } from "react";
+import { useRouter, useSearchParams } from "next/navigation";
 import { useAuth } from "@/hooks/useAuth";
 import { MainLayout } from "@/components/main-layout";
 import { Badge } from "@/components/ui/badge";
@@ -37,6 +37,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Clock,
+  CalendarClock,
   XCircle,
 } from "lucide-react";
 import {
@@ -148,6 +149,17 @@ interface SessaoCurriculumListada {
   avaliacoes?: unknown[];
 }
 
+/** Agendamento de onde a sessão foi aberta ("Iniciar Atendimento" na agenda) */
+interface AgendamentoOrigem {
+  id: string;
+  pacienteId: string;
+  data_hora: string;
+  horario_fim: string;
+  profissional?: { nome: string } | null;
+  salaRelacao?: { nome: string } | null;
+  procedimento?: { nome: string } | null;
+}
+
 /** Pacientes por página na lista de seleção (o v2 usa 8). */
 const POR_PAGINA = 8;
 
@@ -185,10 +197,17 @@ function manutencaoRecomendada(instrucao: {
 function IniciarSessaoPageContent() {
   const router = useRouter();
   const { user, isAuthenticated } = useAuth();
+  const searchParams = useSearchParams();
+  const pacienteDaUrl = searchParams.get("pacienteId");
+  const agendamentoDaUrl = searchParams.get("agendamentoId");
+  const [agendamentoOrigem, setAgendamentoOrigem] = useState<AgendamentoOrigem | null>(null);
+  const [pacientesCarregados, setPacientesCarregados] = useState(false);
+  const preSelecaoFeita = useRef(false);
 
   // Pacientes
   const [pacientes, setPacientes] = useState<Paciente[]>([]);
   const [pacienteSelecionado, setPacienteSelecionado] = useState<string | null>(null);
+  const [escopoPacientes, setEscopoPacientes] = useState<"agenda" | "sem-profissional" | "todos">("todos");
   const [searchTerm, setSearchTerm] = useState("");
   const [pagina, setPagina] = useState(1);
 
@@ -230,11 +249,17 @@ function IniciarSessaoPageContent() {
     try {
       setLoading(true);
       setError(null);
-      const res = await fetch("/api/pacientes", {
+      // Só os pacientes da agenda do terapeuta (SES-01); quem vê todas as
+      // agendas recebe a lista inteira
+      const res = await fetch("/api/pacientes?paraSessao=1", {
         headers: { "X-User-Data": btoa(JSON.stringify(user)), "X-Auth-Token": user.token },
       });
       const result = await res.json();
-      if (result.success) setPacientes(result.data);
+      if (result.success) {
+        setPacientes(result.data);
+        setEscopoPacientes(result.escopoSessao ?? "todos");
+        setPacientesCarregados(true);
+      }
     } catch {
       setError("Erro ao carregar pacientes");
     } finally {
@@ -409,6 +434,7 @@ function IniciarSessaoPageContent() {
           pacienteId: pacienteSelecionado,
           curriculumId: curriculumParaIniciar,
           instrucoesSelecionadas: instrucoesSelecionadasArray,
+          agendamentoId: agendamentoAtivo?.id ?? null,
         }),
       });
 
@@ -453,7 +479,11 @@ function IniciarSessaoPageContent() {
           "X-User-Data": btoa(JSON.stringify(user)),
           "X-Auth-Token": user.token,
         },
-        body: JSON.stringify({ pacienteId: pacienteSelecionado, avaliacaoId }),
+        body: JSON.stringify({
+          pacienteId: pacienteSelecionado,
+          avaliacaoId,
+          agendamentoId: agendamentoAtivo?.id ?? null,
+        }),
       });
       const result = await res.json();
       // Já existe avaliação aberta: antes isso virava uma faixa de erro no topo
@@ -537,6 +567,38 @@ function IniciarSessaoPageContent() {
     if (isAuthenticated && user) fetchPacientes();
   }, [isAuthenticated, user]);
 
+  // Aberta pela agenda: carrega o atendimento para a faixa de contexto
+  useEffect(() => {
+    if (!user || !agendamentoDaUrl) return;
+    fetch(`/api/agendamentos/${encodeURIComponent(agendamentoDaUrl)}`, {
+      headers: { "X-User-Data": btoa(JSON.stringify(user)), "X-Auth-Token": user.token },
+    })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((dados: AgendamentoOrigem | null) => {
+        if (dados?.id && dados.pacienteId === pacienteDaUrl) setAgendamentoOrigem(dados);
+      })
+      .catch(() => {
+        // sem a faixa, a sessão continua possível — só perde o contexto
+      });
+  }, [user, agendamentoDaUrl, pacienteDaUrl]);
+
+  // ...e já seleciona o paciente quando a lista chega. Fora da lista (agenda
+  // de outro profissional, SES-01), avisa em vez de selecionar escondido.
+  // Uma vez só: depois disso, "Alterar" paciente é escolha de quem está na tela
+  useEffect(() => {
+    if (!pacienteDaUrl || !pacientesCarregados || preSelecaoFeita.current) return;
+    preSelecaoFeita.current = true;
+    if (pacientes.some((p) => p.id === pacienteDaUrl)) {
+      setPacienteSelecionado(pacienteDaUrl);
+    } else {
+      setError("O paciente deste agendamento não está na sua agenda.");
+    }
+  }, [pacienteDaUrl, pacientes, pacientesCarregados]);
+
+  /** O agendamento só vale para o paciente dele — trocar de paciente desfaz o vínculo */
+  const agendamentoAtivo =
+    agendamentoOrigem && agendamentoOrigem.pacienteId === pacienteSelecionado ? agendamentoOrigem : null;
+
   useEffect(() => {
     if (pacienteSelecionado) {
       fetchCurriculums(pacienteSelecionado);
@@ -586,11 +648,43 @@ function IniciarSessaoPageContent() {
           </div>
         )}
 
+        {/* Aberta pelo "Iniciar Atendimento" da agenda */}
+        {agendamentoAtivo && (
+          <div className="flex flex-wrap items-center gap-x-2 gap-y-1 rounded-2xl bg-brand-soft px-4 py-3 text-sm text-ink">
+            <CalendarClock className="size-5 shrink-0 text-brand" />
+            <span className="font-semibold">
+              Atendimento{" "}
+              {new Date(agendamentoAtivo.data_hora).toDateString() === new Date().toDateString()
+                ? "de hoje"
+                : `de ${new Date(agendamentoAtivo.data_hora).toLocaleDateString("pt-BR")}`}
+              ,{" "}
+              <span className="tabular">
+                {new Date(agendamentoAtivo.data_hora).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}–
+                {new Date(agendamentoAtivo.horario_fim).toLocaleTimeString("pt-BR", { hour: "2-digit", minute: "2-digit" })}
+              </span>
+            </span>
+            {[agendamentoAtivo.procedimento?.nome, agendamentoAtivo.salaRelacao?.nome, agendamentoAtivo.profissional?.nome]
+              .filter(Boolean)
+              .map((t) => (
+                <span key={t} className="text-ink-2">
+                  · {t}
+                </span>
+              ))}
+            <span className="basis-full text-xs text-ink-3">
+              Escolha abaixo o plano terapêutico ou a avaliação deste atendimento.
+            </span>
+          </div>
+        )}
+
         {/* Seleção de Paciente — anatomia medida no clone do v2 */}
         <Panel
           icone={<User />}
           titulo="Selecionar Paciente"
-          subtitulo="Escolha o paciente que participará da sessão"
+          subtitulo={
+            escopoPacientes === "agenda"
+              ? "Pacientes com agendamento no seu nome"
+              : "Escolha o paciente que participará da sessão"
+          }
         >
           <div className="space-y-4">
             <SearchField
@@ -644,8 +738,24 @@ function IniciarSessaoPageContent() {
             ) : filteredPacientes.length === 0 ? (
               <EstadoVazio
                 icone={<User />}
-                titulo="Nenhum paciente encontrado"
-                texto={searchTerm ? "Tente ajustar os termos da busca." : "Não há pacientes cadastrados."}
+                titulo={
+                  searchTerm
+                    ? "Nenhum paciente encontrado"
+                    : escopoPacientes === "agenda"
+                      ? "Nenhum paciente na sua agenda"
+                      : escopoPacientes === "sem-profissional"
+                        ? "Seu usuário não está vinculado a um profissional"
+                        : "Nenhum paciente encontrado"
+                }
+                texto={
+                  searchTerm
+                    ? "Tente ajustar os termos da busca."
+                    : escopoPacientes === "agenda"
+                      ? "Aparecem aqui os pacientes com agendamento no seu nome. Para atender um paciente de outro profissional, o agendamento precisa ser remarcado para você."
+                      : escopoPacientes === "sem-profissional"
+                        ? "Peça à administração para vincular seu usuário a um profissional em Profissionais."
+                        : "Não há pacientes cadastrados."
+                }
               />
             ) : (
               <div className="space-y-3">
@@ -1093,7 +1203,10 @@ function IniciarSessaoPageContent() {
 export default function IniciarSessaoPage() {
   return (
     <ProtectedRoute requiredPermission={{ resource: "sessoes", action: "CREATE" }}>
-      <IniciarSessaoPageContent />
+      {/* useSearchParams (paciente/agendamento vindos da agenda) exige Suspense no Next 15 */}
+      <Suspense fallback={null}>
+        <IniciarSessaoPageContent />
+      </Suspense>
     </ProtectedRoute>
   );
 }

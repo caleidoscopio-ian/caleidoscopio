@@ -2,6 +2,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { getAuthenticatedUser } from '@/lib/auth/server'
 import { registrarErroApi } from "@/lib/erro-prisma";
+import { garantirMatriz } from "@/lib/filial-matriz";
 
 const ADMIN_ROLES = ['ADMIN', 'SUPER_ADMIN']
 
@@ -13,7 +14,11 @@ export async function GET(request: NextRequest) {
     if (!user) return NextResponse.json({ error: 'Não autenticado' }, { status: 401 })
     if (!user.tenant?.id) return NextResponse.json({ error: 'Sem tenant' }, { status: 403 })
 
-    const ur = await prisma.usuarioRole.findUnique({
+    // Clínica nova (sem nenhuma filial) ganha a Matriz no primeiro acesso.
+    // Não derruba a sessão se falhar — ver @/lib/filial-matriz.
+    await garantirMatriz(user.tenant.id)
+
+    const ur =await prisma.usuarioRole.findUnique({
       where: { usuarioId_tenantId: { usuarioId: user.id, tenantId: user.tenant.id } },
       select: {
         filialId: true,

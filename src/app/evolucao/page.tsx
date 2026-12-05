@@ -4,7 +4,6 @@
 import { useEffect, useState, useCallback } from "react";
 import { useAuth } from "@/hooks/useAuth";
 import { MainLayout } from "@/components/main-layout";
-import { Card, CardContent } from "@/components/ui/card";
 import { Button } from "@/components/ui/button";
 import { Label } from "@/components/ui/label";
 import { Input } from "@/components/ui/input";
@@ -48,6 +47,7 @@ import {
   Trash2,
   Save,
   ChevronRight,
+  ListChecks,
 } from "lucide-react";
 import { Progress } from "@/components/ui/progress";
 import { FaseBadge, FASE_LABELS } from "@/components/evolucao/fase-badge";
@@ -63,7 +63,16 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "@/components/ui/alert-dialog";
-import { PageHeader, Panel, EstadoVazio, SearchField } from "@/components/kit";
+import {
+  ActionButton,
+  Carregando,
+  EstadoVazio,
+  FasePill,
+  PageHeader,
+  Panel,
+  SearchField,
+  StatusPill,
+} from "@/components/kit";
 
 // ============ Interfaces ============
 
@@ -906,49 +915,13 @@ function EvolucaoPageContent() {
           </div>
         </Panel>
 
-        {/* Filtros */}
-        {atribuicaoAtual && (
-          <div className="flex flex-wrap gap-4 items-end">
-            <div className="space-y-2">
-              <Label>Filtrar por Fase</Label>
-              <Select value={filtroFase} onValueChange={setFiltroFase}>
-                <SelectTrigger className="w-[200px]">
-                  <SelectValue />
-                </SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="TODAS">Todas as Fases</SelectItem>
-                  {FASES_ORDEM.map((f) => (
-                    <SelectItem key={f} value={f}>
-                      {FASE_LABELS[f]?.label || f}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            </div>
-
-            <div className="space-y-2 flex-1">
-              <Label>Buscar atividade</Label>
-              <SearchField
-                placeholder="Nome da atividade..."
-                value={busca}
-                onChange={(e) => setBusca(e.target.value)}
-              />
-            </div>
-          </div>
-        )}
-
         {/* Loading */}
-        {loading && (
-          <div className="text-center py-12">
-            <Loader2 className="h-12 w-12 animate-spin mx-auto mb-4" />
-            <p className="text-muted-foreground">Carregando evolução...</p>
-          </div>
-        )}
+        {loading && <Carregando texto="Carregando evolução..." className="py-12" />}
 
         {/* Error */}
         {error && (
-          <div className="bg-danger-soft border border-danger-soft text-danger-ink px-4 py-3 rounded flex items-center gap-2">
-            <AlertCircle className="h-5 w-5" />
+          <div className="flex items-center gap-2 rounded-2xl bg-danger-soft px-4 py-3 text-sm text-danger-ink">
+            <AlertCircle className="size-5 shrink-0" />
             {error}
           </div>
         )}
@@ -1057,114 +1030,138 @@ function EvolucaoPageContent() {
             </div>
           )}
 
-        {/* Lista de Atividades */}
+        {/* Atividades do plano — um painel só: filtros em cima, blocos embaixo */}
         {atribuicaoAtual && !loading && (
-          <div className="grid gap-4">
-            {atividadesFiltradas.map((clone) => {
-              // Calcular progresso: % de instruções em GENERALIZACAO
-              const totalInstrucoes = clone.instrucoes.length;
-              const instrucoesGeneralizacao = clone.instrucoes.filter(
-                (i) => i.faseAtual === "GENERALIZACAO",
-              ).length;
-              const progresso =
-                totalInstrucoes > 0
-                  ? Math.round(
-                      (instrucoesGeneralizacao / totalInstrucoes) * 100,
-                    )
-                  : 0;
+          <Panel
+            icone={<ListChecks />}
+            titulo="Atividades do plano"
+            subtitulo={`${atividadesFiltradas.length} de ${atribuicaoAtual.atividadesClone.length} atividades`}
+          >
+            <div className="space-y-5">
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+                <Select value={filtroFase} onValueChange={setFiltroFase}>
+                  <SelectTrigger
+                    aria-label="Filtrar por fase"
+                    className="h-9 w-full rounded-full border-hairline bg-surface-muted text-[0.8rem] sm:w-[13rem]"
+                  >
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="TODAS">Todas as fases</SelectItem>
+                    {FASES_ORDEM.map((f) => (
+                      <SelectItem key={f} value={f}>
+                        {FASE_LABELS[f]?.label || f}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+                <SearchField
+                  className="flex-1"
+                  placeholder="Buscar atividade..."
+                  aria-label="Buscar atividade"
+                  value={busca}
+                  onChange={(e) => setBusca(e.target.value)}
+                />
+              </div>
 
-              return (
-                <Card
-                  key={clone.id}
-                  className="hover:shadow-md transition-shadow"
-                >
-                  <CardContent className="pt-6">
-                    <div className="flex items-start justify-between gap-4">
-                      <div className="flex-1 min-w-0">
-                        <div className="flex items-center gap-3 mb-3">
-                          <h3 className="font-semibold text-lg truncate">
-                            {clone.nome}
-                          </h3>
+              {atividadesFiltradas.length === 0 ? (
+                <EstadoVazio
+                  icone={<ListChecks />}
+                  titulo="Nenhuma atividade encontrada"
+                  texto="Ajuste o filtro de fase ou a busca."
+                />
+              ) : (
+                <ul className="space-y-3">
+                  {atividadesFiltradas.map((clone) => {
+                    // Progresso: % de instruções já em GENERALIZACAO
+                    const totalInstrucoes = clone.instrucoes.length;
+                    const instrucoesGeneralizacao = clone.instrucoes.filter(
+                      (i) => i.faseAtual === "GENERALIZACAO",
+                    ).length;
+                    const progresso =
+                      totalInstrucoes > 0
+                        ? Math.round((instrucoesGeneralizacao / totalInstrucoes) * 100)
+                        : 0;
+
+                    return (
+                      <li key={clone.id} className="space-y-4 rounded-2xl bg-surface-muted p-4 md:p-5">
+                        <div className="flex flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
+                          <div className="min-w-0 space-y-1.5">
+                            <h3 className="text-[1.05rem] font-semibold text-ink">{clone.nome}</h3>
+                            {(clone.protocolo || clone.habilidade || clone.historico.length > 0) && (
+                              <div className="flex flex-wrap items-center gap-1.5">
+                                {clone.protocolo && <StatusPill tom="neutral">{clone.protocolo}</StatusPill>}
+                                {clone.habilidade && <StatusPill tom="info">{clone.habilidade}</StatusPill>}
+                                {clone.historico.length > 0 && (
+                                  <span className="inline-flex items-center gap-1 text-xs text-ink-3">
+                                    <History className="size-3.5" />
+                                    {clone.historico.length} mudança(s) de fase
+                                  </span>
+                                )}
+                              </div>
+                            )}
+                          </div>
+                          <ActionButton
+                            variant="secondary"
+                            size="sm"
+                            className="shrink-0 self-start"
+                            onClick={() => abrirDetalhes(clone)}
+                          >
+                            <Edit />
+                            Ver / Editar
+                          </ActionButton>
                         </div>
 
-                        {/* Barra de progresso da atividade */}
-                        <div className="mb-3 space-y-1">
-                          <div className="flex items-center justify-between text-xs text-muted-foreground">
-                            <span>Progresso da atividade</span>
-                            <span className="font-medium">
-                              {progresso}% ({instrucoesGeneralizacao}/
-                              {totalInstrucoes} instrução(ões))
+                        {/* Progresso da atividade */}
+                        <div className="space-y-1.5">
+                          <div className="flex items-center justify-between text-xs">
+                            <span className="text-ink-3">Progresso da atividade</span>
+                            <span className="tabular font-medium text-ink-2">
+                              {progresso}% · {instrucoesGeneralizacao}/{totalInstrucoes} em generalização
                             </span>
                           </div>
-                          <Progress value={progresso} className="h-2" />
+                          <Progress
+                            value={progresso}
+                            aria-label={`Progresso de ${clone.nome}: ${progresso}%`}
+                            className="h-2 bg-surface-sunken [&>[data-slot=progress-indicator]]:rounded-full [&>[data-slot=progress-indicator]]:bg-brand"
+                          />
                         </div>
 
-                        {/* Instruções com fases individuais */}
-                        <div className="space-y-1">
-                          {clone.instrucoes.map((instrucao) => (
-                            <div
-                              key={instrucao.id}
-                              className="flex items-center justify-between gap-2 text-sm py-1 border-b last:border-0"
-                            >
-                              <span className="text-muted-foreground flex-1 truncate flex items-center gap-1">
-                                <ChevronRight className="h-3 w-3 flex-shrink-0" />
-                                {instrucao.texto}
-                              </span>
-                              <div className="flex items-center gap-1 flex-shrink-0">
-                                <FaseBadge fase={instrucao.faseAtual} />
-                                <Button
-                                  variant="ghost"
-                                  size="sm"
-                                  className="h-6 px-2 text-xs"
-                                  onClick={() =>
-                                    abrirDetalhesInstrucao(instrucao, clone)
-                                  }
-                                >
-                                  <Edit className="h-3 w-3 mr-1" />
-                                  Ver / Editar
-                                </Button>
-                              </div>
-                            </div>
-                          ))}
-                        </div>
-
-                        {/* Meta info */}
-                        <div className="flex gap-4 text-xs text-muted-foreground mt-2">
-                          {clone.protocolo && (
-                            <span>Protocolo: {clone.protocolo}</span>
-                          )}
-                          {clone.habilidade && (
-                            <span>Habilidade: {clone.habilidade}</span>
-                          )}
-                          {clone.historico.length > 0 && (
-                            <span className="flex items-center gap-1">
-                              <History className="h-3 w-3" />
-                              {clone.historico.length} mudança(s) de fase
-                            </span>
-                          )}
-                        </div>
-                      </div>
-
-                      <div className="flex flex-col gap-2 flex-shrink-0">
-                        <Button
-                          variant="outline"
-                          size="sm"
-                          onClick={() => abrirDetalhes(clone)}
-                        >
-                          <Edit className="h-4 w-4 mr-1" />
-                          Ver / Editar
-                        </Button>
-                      </div>
-                    </div>
-                  </CardContent>
-                </Card>
-              );
-            })}
-
-            {atividadesFiltradas.length === 0 && (
-              <EstadoVazio titulo="Nenhuma atividade encontrada com os filtros selecionados." />
-            )}
-          </div>
+                        {/* Instruções — caixa branca, separadas por hairline */}
+                        {clone.instrucoes.length > 0 && (
+                          <ol className="rounded-2xl bg-surface px-4">
+                            {clone.instrucoes.map((instrucao, idx) => (
+                              <li
+                                key={instrucao.id}
+                                className="grid grid-cols-[auto_1fr] items-center gap-3 border-b border-hairline py-3 last:border-none sm:grid-cols-[auto_1fr_auto]"
+                              >
+                                <span className="tabular grid size-7 place-items-center rounded-full bg-surface-muted text-xs font-semibold text-ink-2">
+                                  {idx + 1}
+                                </span>
+                                <span className="min-w-0 text-sm text-ink-2">{instrucao.texto}</span>
+                                <div className="col-span-2 flex items-center justify-end gap-2 sm:col-span-1">
+                                  <FasePill fase={instrucao.faseAtual} />
+                                  <ActionButton
+                                    variant="secondary"
+                                    size="sm"
+                                    onClick={() => abrirDetalhesInstrucao(instrucao, clone)}
+                                    aria-label={`Ver ou editar a instrução ${idx + 1}`}
+                                  >
+                                    <ChevronRight />
+                                    Ver
+                                  </ActionButton>
+                                </div>
+                              </li>
+                            ))}
+                          </ol>
+                        )}
+                      </li>
+                    );
+                  })}
+                </ul>
+              )}
+            </div>
+          </Panel>
         )}
       </div>
 

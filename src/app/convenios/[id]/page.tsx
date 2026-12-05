@@ -410,6 +410,14 @@ export default function ConvenioDetalhePage() {
                   <LinhaDado rotulo="Tipo">
                     {TIPO_CONVENIO_LABELS[convenio.tipo]}
                   </LinhaDado>
+                  <LinhaDado rotulo="Código SAP (externo 1)">
+                    {convenio.codigo_externo_1 && <span className="tabular">{convenio.codigo_externo_1}</span>}
+                  </LinhaDado>
+                  {convenio.codigo_externo_2 && (
+                    <LinhaDado rotulo="Código SAP (externo 2 · centro de custo)">
+                      <span className="tabular">{convenio.codigo_externo_2}</span>
+                    </LinhaDado>
+                  )}
                   {convenio.registro_ans && (
                     <LinhaDado rotulo="Registro ANS">
                       <span className="tabular">{convenio.registro_ans}</span>
@@ -457,6 +465,9 @@ export default function ConvenioDetalhePage() {
                 </Panel>
 
                 <Panel icone={<Wallet />} titulo="Configurações Financeiras">
+                  <LinhaDado rotulo="Prazo de recurso de glosa">
+                    {convenio.prazo_recurso_dias ?? 30} dias
+                  </LinhaDado>
                   {convenio.prazo_pagamento_dias != null && (
                     <LinhaDado rotulo="Prazo de pagamento">
                       {convenio.prazo_pagamento_dias} dias

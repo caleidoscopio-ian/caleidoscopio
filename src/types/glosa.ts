@@ -69,8 +69,8 @@ export interface GlosaHistoricoItem {
 export interface Glosa {
   id: string;
   tenantId: string;
-  agendamentoId: string;
-  data_atendimento: string;
+  agendamentoId: string | null;
+  data_atendimento: string | null;
   paciente: { id: string; nome: string };
   profissional: { id: string; nome: string } | null;
   procedimento: { id: string; nome: string; codigo: string | null } | null;
@@ -87,6 +87,31 @@ export interface Glosa {
   data_resolucao: string | null;
   observacoes: string | null;
   historico?: GlosaHistoricoItem[];
+  /** Guia glosada do demonstrativo ainda sem atendimento vinculado */
+  sem_vinculo: boolean;
+  /** Paciente conhecido (do atendimento ou provável pela carteirinha) */
+  paciente_identificado: boolean;
+  /** Data-limite para recorrer; null em glosa antiga sem prazo calculado */
+  prazo_recurso: string | null;
+  /** 0 = vence hoje; negativo = vencido */
+  dias_para_prazo: number | null;
+  /** Guia do demonstrativo que originou a glosa (importação TISS) */
+  guia: {
+    operadora_nome: string | null;
+    numero_carteira: string | null;
+    senha: string | null;
+    numero_guia_prestador: string | null;
+  } | null;
+}
+
+/** Alertas da clínica inteira — ignoram o filtro de período: nada pode passar batido */
+export interface GlosaAlertas {
+  vencidas_qtd: number;
+  vencidas_valor: number;
+  vencendo_qtd: number;   // pendentes que vencem nos próximos DIAS_ALERTA_PRAZO dias
+  vencendo_valor: number;
+  sem_vinculo_qtd: number;
+  sem_vinculo_valor: number;
 }
 
 export interface GlosaResumo {
@@ -97,6 +122,7 @@ export interface GlosaResumo {
   pendentes: number;
   taxa_recuperacao: number;   // recuperado ÷ glosado resolvido (RECUPERADA+PARCIAL+NEGADA)
   taxa_glosa: number;         // glosado ÷ faturado ATENDIDO no período
+  alertas?: GlosaAlertas;
 }
 
 export interface GlosaListResponse {
@@ -124,4 +150,14 @@ export interface GlosaFiltros {
   categoria: CategoriaGlosa | null;
   convenioId: string | null;
   pacienteBusca: string;
+  /** Atalho dos alertas: ignora o período e filtra pelo prazo / vínculo */
+  situacao?: SituacaoGlosa | null;
 }
+
+export type SituacaoGlosa = "vencendo" | "vencidas" | "sem_vinculo";
+
+export const SITUACAO_GLOSA_LABEL: Record<SituacaoGlosa, string> = {
+  vencendo: "Vencendo em 7 dias",
+  vencidas: "Prazo vencido",
+  sem_vinculo: "Sem atendimento vinculado",
+};
