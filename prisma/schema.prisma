@@ -1213,6 +1213,10 @@ model RegraRepasse {
   profissionalId String
   convenioId     String? // null = aplica a todos os convênios
   procedimentoId String? // null = aplica a todos os procedimentos
+  // null = vale em todas as filiais. Regra da filial do atendimento vence a de
+  // todas as filiais (@/lib/relatorios/repasse). Restrict: apagar a filial não
+  // pode transformar a regra em "todas as filiais" calada.
+  filialId       String?
 
   tipo      TipoRepasse
   valor     Decimal     @db.Decimal(10, 2)
@@ -1229,10 +1233,12 @@ model RegraRepasse {
   profissional profissional            @relation(fields: [profissionalId], references: [id], onDelete: Cascade)
   convenio     Convenio?               @relation(fields: [convenioId], references: [id], onDelete: SetNull)
   procedimento Procedimento?           @relation(fields: [procedimentoId], references: [id], onDelete: SetNull)
+  filial       Filial?                 @relation(fields: [filialId], references: [id], onDelete: Restrict)
   historico    RegraRepasseHistorico[]
 
   @@index([tenantId])
   @@index([profissionalId, ativo])
+  @@index([filialId])
   @@map("regras_repasse")
 }
 
@@ -1811,6 +1817,7 @@ model Filial {
   salas         Sala[]
   pacientes     paciente[]
   profissionais ProfissionalFilial[]
+  regrasRepasse RegraRepasse[]
   convenios     Convenio[]
   procedimentos Procedimento[]
   usuarioRoles  UsuarioRole[]

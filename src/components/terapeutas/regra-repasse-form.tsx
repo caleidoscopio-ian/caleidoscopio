@@ -5,6 +5,7 @@ import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { useAuth } from "@/hooks/useAuth";
 import { useToast } from "@/hooks/use-toast";
+import { useFilial } from "@/hooks/useFilial";
 import { Button } from "@/components/ui/button";
 import {
   Dialog,
@@ -69,6 +70,13 @@ export function RegraRepasseForm({
   const [loading, setLoading] = useState(false);
   const [convenios, setConvenios] = useState<ConvenioOption[]>([]);
   const [procedimentos, setProcedimentos] = useState<ProcedimentoOption[]>([]);
+  const { filiais } = useFilial();
+  // Filial da regra em edição que não está mais na lista (desativada) continua
+  // aparecendo — sumir com ela faria o formulário mostrar "Todas" e salvar errado
+  const opcoesFilial: { id: string; nome: string }[] = filiais.map((f) => ({ id: f.id, nome: f.nome }));
+  if (regra?.filial && !opcoesFilial.some((f) => f.id === regra.filial!.id)) {
+    opcoesFilial.push({ id: regra.filial.id, nome: `${regra.filial.nome} (inativa)` });
+  }
   const isEditing = !!regra;
 
   const authHeaders = () => ({
@@ -84,6 +92,7 @@ export function RegraRepasseForm({
       descricao: "",
       convenioId: null,
       procedimentoId: null,
+      filialId: null,
       vigencia_inicio: new Date().toISOString().slice(0, 10),
       vigencia_fim: null,
       prioridade: 0,
@@ -130,6 +139,7 @@ export function RegraRepasseForm({
         descricao: regra.descricao || "",
         convenioId: regra.convenioId || null,
         procedimentoId: regra.procedimentoId || null,
+        filialId: regra.filialId || null,
         vigencia_inicio: regra.vigencia_inicio.slice(0, 10),
         vigencia_fim: regra.vigencia_fim ? regra.vigencia_fim.slice(0, 10) : null,
         prioridade: regra.prioridade,
@@ -141,6 +151,7 @@ export function RegraRepasseForm({
         descricao: "",
         convenioId: null,
         procedimentoId: null,
+        filialId: null,
         vigencia_inicio: new Date().toISOString().slice(0, 10),
         vigencia_fim: null,
         prioridade: 0,
@@ -253,6 +264,39 @@ export function RegraRepasseForm({
                       }
                     />
                   </FormControl>
+                  <FormMessage />
+                </FormItem>
+              )}
+            />
+
+            {/* Filial */}
+            <FormField
+              control={form.control}
+              name="filialId"
+              render={({ field }) => (
+                <FormItem>
+                  <FormLabel>Filial (opcional)</FormLabel>
+                  <Select
+                    onValueChange={(v) => field.onChange(v === "_todas" ? null : v)}
+                    value={field.value ?? "_todas"}
+                  >
+                    <FormControl>
+                      <SelectTrigger>
+                        <SelectValue placeholder="Todas as filiais" />
+                      </SelectTrigger>
+                    </FormControl>
+                    <SelectContent>
+                      <SelectItem value="_todas">Todas as filiais</SelectItem>
+                      {opcoesFilial.map((f) => (
+                        <SelectItem key={f.id} value={f.id}>
+                          {f.nome}
+                        </SelectItem>
+                      ))}
+                    </SelectContent>
+                  </Select>
+                  <p className="text-xs text-muted-foreground">
+                    Regra de uma filial vale só para atendimentos dela e, lá, prevalece sobre as de todas as filiais.
+                  </p>
                   <FormMessage />
                 </FormItem>
               )}

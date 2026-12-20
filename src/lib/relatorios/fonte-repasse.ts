@@ -49,6 +49,8 @@ export async function carregarRepasse(f: FiltrosAtendimento): Promise<ResultadoF
       profissionalId: true,
       convenioId: true,
       procedimentoId: true,
+      filialId: true,
+      filial: { select: { nome: true } },
       tipo: true,
       valor: true,
       descricao: true,
@@ -67,6 +69,8 @@ export async function carregarRepasse(f: FiltrosAtendimento): Promise<ResultadoF
       profissionalId: r.profissionalId,
       convenioId: r.convenioId,
       procedimentoId: r.procedimentoId,
+      filialId: r.filialId,
+      filialNome: r.filial?.nome ?? null,
       tipo: r.tipo as TipoRepasse,
       valor: toNumero(r.valor),
       descricao: r.descricao,
@@ -92,6 +96,8 @@ export async function carregarRepasse(f: FiltrosAtendimento): Promise<ResultadoF
       // sintético, então precisa voltar a null aqui
       convenioId: parceiroId === CONVENIO_PARTICULAR ? null : parceiroId,
       procedimentoId: l.dimensoes.procedimento?.id ?? null,
+      // filial do atendimento (carimbo ▸ sala), resolvida pela fonte de atendimentos
+      filialId: l.dimensoes.filial?.id ?? null,
       valorBruto: l.valores.valor_total ?? null,
       duracaoMinutos: toNumero(l.valores.duracao_total),
     };

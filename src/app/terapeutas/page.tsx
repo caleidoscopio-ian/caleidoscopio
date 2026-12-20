@@ -55,6 +55,8 @@ interface Professional {
   ufRegistro?: string | null;
   roomAccess: string[];
   filialId?: string | null;
+  /** todas as unidades da pessoa (perfil + vínculos), a principal primeiro */
+  filialIds?: string[];
   usuarioId?: string | null;
   createdAt: string;
   updatedAt: string;
@@ -166,6 +168,11 @@ function TerapeutasTable({
 function TerapeutasPageContent() {
   const { user, isAuthenticated } = useAuth();
   const { filialAtiva, filiais } = useFilial();
+  // Quem atende em várias unidades aparece em todas elas
+  const filiaisDoProfissional = (p: Professional) =>
+    (p.filialIds?.length ? p.filialIds : p.filialId ? [p.filialId] : [])
+      .map((id) => filiais.find((f) => f.id === id))
+      .filter((f): f is (typeof filiais)[number] => !!f);
   const [professionals, setProfessionals] = useState<Professional[]>([]);
   const [loading, setLoading] = useState(true);
   const [searchTerm, setSearchTerm] = useState("");
@@ -408,12 +415,12 @@ function TerapeutasPageContent() {
                 className="space-y-3"
                 defaultValue={agruparPorFilial(
                   filteredProfessionals,
-                  (p) => filiais.find((f) => f.id === p.filialId) ?? null
+                  filiaisDoProfissional
                 ).map((g) => g.filial?.id ?? "_sem_filial")}
               >
                 {agruparPorFilial(
                   filteredProfessionals,
-                  (p) => filiais.find((f) => f.id === p.filialId) ?? null
+                  filiaisDoProfissional
                 ).map((grupo) => (
                   <AccordionItem
                     key={grupo.filial?.id ?? "_sem_filial"}

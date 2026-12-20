@@ -4,6 +4,24 @@ import { getAuthenticatedUser, hasPermission } from '@/lib/auth/server'
 import { Prisma } from '@prisma/client'
 import { registrarErroApi } from "@/lib/erro-prisma";
 
+/**
+ * Filial da regra vinda do corpo: `undefined` = não mexer, vazio/null = todas
+ * as filiais. Precisa ser da clínica — gravar filial de outro tenant criaria
+ * vínculo cross-tenant (ver multi-tenant.md).
+ */
+async function filialDaRegra(
+  bruto: unknown,
+  tenantId: string
+): Promise<{ ok: true; valor: string | null | undefined } | { ok: false }> {
+  if (bruto === undefined) return { ok: true, valor: undefined }
+  if (bruto === null || bruto === '') return { ok: true, valor: null }
+  if (typeof bruto !== 'string' || bruto.length > 64) return { ok: false }
+  const filial = await prisma.filial.findFirst({ where: { id: bruto, tenantId }, select: { id: true } })
+  return filial ? { ok: true, valor: filial.id } : { ok: false }
+}
+
+const FILIAL_INVALIDA = 'Filial inválida para esta clínica'
+
 export async function GET(
   request: NextRequest,
   { params }: { params: Promise<{ id: string }> }
@@ -40,6 +58,7 @@ export async function GET(
       include: {
         convenio: { select: { id: true, razao_social: true, nome_fantasia: true } },
         procedimento: { select: { id: true, nome: true, codigo: true } },
+        filial: { select: { id: true, nome: true } },
       },
       orderBy: [{ prioridade: 'desc' }, { vigencia_inicio: 'desc' }],
     })
@@ -73,6 +92,9 @@ export async function POST(
 
     const body = await request.json()
     const { tipo, valor, descricao, convenioId, procedimentoId, vigencia_inicio, vigencia_fim, prioridade } = body
+    const filial = await filialDaRegra(body.filialId, user.tenant.id)
+    if (!filial.ok) return NextResponse.json({ success: false, error: FILIAL_INVALIDA }, { status: 400 })
+    const filialId = filial.valor ?? null
 
     if (!tipo || valor === undefined || valor === null) {
       return NextResponse.json({ success: false, error: 'Tipo e valor são obrigatórios' }, { status: 400 })
@@ -97,6 +119,7 @@ export async function POST(
         ativo: true,
         convenioId: convenioId || null,
         procedimentoId: procedimentoId || null,
+        filialId,
         AND: [
           { vigencia_inicio: { lte: fim || new Date('2099-12-31') } },
           {
@@ -125,6 +148,7 @@ export async function POST(
         descricao: descricao || null,
         convenioId: convenioId || null,
         procedimentoId: procedimentoId || null,
+        filialId,
         vigencia_inicio: inicio,
         vigencia_fim: fim,
         prioridade: prioridade ?? 0,
@@ -133,6 +157,7 @@ export async function POST(
       include: {
         convenio: { select: { id: true, razao_social: true, nome_fantasia: true } },
         procedimento: { select: { id: true, nome: true, codigo: true } },
+        filial: { select: { id: true, nome: true } },
       },
     })
 
@@ -144,7 +169,7 @@ export async function POST(
         tipo_alteracao: 'CRIACAO',
         descricao: `Regra criada: ${tipo} de ${valor}${tipo === 'PERCENTUAL' ? '%' : ' R$'}`,
         dados_anteriores: Prisma.JsonNull,
-        dados_novos: { tipo, valor, convenioId, procedimentoId, vigencia_inicio: inicio, vigencia_fim: fim, prioridade } as Prisma.InputJsonValue,
+        dados_novos: { tipo, valor, convenioId, procedimentoId, filialId, vigencia_inicio: inicio, vigencia_fim: fim, prioridade } as Prisma.InputJsonValue,
         usuario_nome: user.name || user.email,
         usuario_id: user.id,
       },
@@ -181,6 +206,10 @@ export async function PUT(
     })
     if (!regra) return NextResponse.json({ success: false, error: 'Regra não encontrada' }, { status: 404 })
 
+    const filial = await filialDaRegra(body.filialId, user.tenant.id)
+    if (!filial.ok) return NextResponse.json({ success: false, error: FILIAL_INVALIDA }, { status: 400 })
+    const filialId = filial.valor === undefined ? regra.filialId : filial.valor
+
     if (tipo === 'PERCENTUAL' && Number(valor) > 100) {
       return NextResponse.json({ success: false, error: 'Percentual não pode exceder 100%' }, { status: 400 })
     }
@@ -188,12 +217,38 @@ export async function PUT(
     const inicio = vigencia_inicio ? new Date(vigencia_inicio) : regra.vigencia_inicio
     const fim = vigencia_fim ? new Date(vigencia_fim) : (vigencia_fim === null ? null : regra.vigencia_fim)
 
+    // Mesma conferência do POST: editar não pode criar duas regras com os
+    // mesmos critérios (agora com a filial) e vigência sobreposta
+    const conflito = await prisma.regraRepasse.findFirst({
+      where: {
+        id: { not: regraId },
+        profissionalId,
+        tenantId: user.tenant.id,
+        ativo: true,
+        convenioId: convenioId !== undefined ? (convenioId || null) : regra.convenioId,
+        procedimentoId: procedimentoId !== undefined ? (procedimentoId || null) : regra.procedimentoId,
+        filialId,
+        AND: [
+          { vigencia_inicio: { lte: fim || new Date('2099-12-31') } },
+          { OR: [{ vigencia_fim: null }, { vigencia_fim: { gte: inicio } }] },
+        ],
+      },
+      select: { id: true },
+    })
+    if (conflito) {
+      return NextResponse.json({
+        success: false,
+        error: 'Já existe uma regra de repasse ativa com os mesmos critérios e vigência sobreposta',
+      }, { status: 409 })
+    }
+
     const dadosAnteriores = {
       tipo: regra.tipo,
       valor: regra.valor,
       descricao: regra.descricao,
       convenioId: regra.convenioId,
       procedimentoId: regra.procedimentoId,
+      filialId: regra.filialId,
       vigencia_inicio: regra.vigencia_inicio,
       vigencia_fim: regra.vigencia_fim,
       prioridade: regra.prioridade,
@@ -207,6 +262,7 @@ export async function PUT(
         descricao: descricao !== undefined ? descricao : regra.descricao,
         convenioId: convenioId !== undefined ? (convenioId || null) : regra.convenioId,
         procedimentoId: procedimentoId !== undefined ? (procedimentoId || null) : regra.procedimentoId,
+        filialId,
         vigencia_inicio: inicio,
         vigencia_fim: fim,
         prioridade: prioridade ?? regra.prioridade,
@@ -214,6 +270,7 @@ export async function PUT(
       include: {
         convenio: { select: { id: true, razao_social: true, nome_fantasia: true } },
         procedimento: { select: { id: true, nome: true, codigo: true } },
+        filial: { select: { id: true, nome: true } },
       },
     })
 
@@ -224,7 +281,7 @@ export async function PUT(
         tipo_alteracao: 'ALTERACAO',
         descricao: 'Regra de repasse atualizada',
         dados_anteriores: dadosAnteriores as Prisma.InputJsonValue,
-        dados_novos: { tipo, valor, descricao, convenioId, procedimentoId, vigencia_inicio: inicio, vigencia_fim: fim, prioridade } as Prisma.InputJsonValue,
+        dados_novos: { tipo, valor, descricao, convenioId, procedimentoId, filialId, vigencia_inicio: inicio, vigencia_fim: fim, prioridade } as Prisma.InputJsonValue,
         usuario_nome: user.name || user.email,
         usuario_id: user.id,
       },

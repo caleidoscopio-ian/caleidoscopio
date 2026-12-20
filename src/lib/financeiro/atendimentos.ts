@@ -221,8 +221,9 @@ async function processar(
     ? await prisma.regraRepasse.findMany({
         where: { tenantId: f.tenantId, ativo: true, profissionalId: { in: profissionalIds } },
         select: {
-          id: true, profissionalId: true, convenioId: true, procedimentoId: true, tipo: true, valor: true,
+          id: true, profissionalId: true, convenioId: true, procedimentoId: true, filialId: true, tipo: true, valor: true,
           descricao: true, vigencia_inicio: true, vigencia_fim: true, prioridade: true,
+          filial: { select: { nome: true } },
         },
       })
     : [];
@@ -230,7 +231,7 @@ async function processar(
   for (const r of regras) {
     regrasPorProfissional.set(r.profissionalId, [
       ...(regrasPorProfissional.get(r.profissionalId) ?? []),
-      { ...r, tipo: r.tipo as TipoRepasse, valor: num(r.valor) ?? 0 },
+      { ...r, filialNome: r.filial?.nome ?? null, tipo: r.tipo as TipoRepasse, valor: num(r.valor) ?? 0 },
     ]);
   }
 
@@ -269,6 +270,8 @@ async function processar(
       data: r.data_hora,
       convenioId,
       procedimentoId: r.procedimentoId,
+      // filial do atendimento: carimbo ▸ sala (a regra de repasse pode ser por filial)
+      filialId: r.filialId ?? r.salaRelacao?.filial?.id ?? null,
       valorBruto: valor,
       duracaoMinutos: duracao,
     };

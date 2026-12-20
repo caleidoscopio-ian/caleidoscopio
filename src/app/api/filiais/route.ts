@@ -255,7 +255,7 @@ export async function DELETE(request: NextRequest) {
 
     const filial = await prisma.filial.findFirst({
       where: { id, tenantId: user.tenant.id },
-      include: { _count: { select: { salas: true, pacientes: true } } },
+      include: { _count: { select: { salas: true, pacientes: true, regrasRepasse: true } } },
     })
     if (!filial) return NextResponse.json({ success: false, error: 'Filial não encontrada' }, { status: 404 })
     if (filial.matriz) {
@@ -265,8 +265,9 @@ export async function DELETE(request: NextRequest) {
       )
     }
 
-    // Soft delete — desativar em vez de apagar se tiver dados vinculados
-    if (filial._count.salas > 0 || filial._count.pacientes > 0) {
+    // Soft delete — desativar em vez de apagar se tiver dados vinculados.
+    // Regra de repasse conta: apagar a filial dela é barrado no banco (Restrict)
+    if (filial._count.salas > 0 || filial._count.pacientes > 0 || filial._count.regrasRepasse > 0) {
       await prisma.filial.update({ where: { id }, data: { ativo: false } })
       return NextResponse.json({ success: true, message: 'Filial desativada (possui dados vinculados)' })
     }

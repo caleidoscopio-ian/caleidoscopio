@@ -19,6 +19,10 @@ export interface RegraRepasseResolvivel {
   convenioId: string | null;
   /** null = vale para todos os procedimentos */
   procedimentoId: string | null;
+  /** null/ausente = vale em todas as filiais */
+  filialId?: string | null;
+  /** nome da filial, só para o rótulo */
+  filialNome?: string | null;
   tipo: TipoRepasse;
   valor: number;
   descricao: string | null;
@@ -33,6 +37,8 @@ export interface ContextoAtendimento {
   /** null = paciente particular */
   convenioId: string | null;
   procedimentoId: string | null;
+  /** filial do atendimento (carimbo ▸ sala); null quando não se sabe */
+  filialId?: string | null;
   /** valor cobrado; null quando não há preço cadastrado */
   valorBruto: number | null;
   duracaoMinutos: number;
@@ -87,6 +93,9 @@ export function vigenteEm(r: RegraRepasseResolvivel, data: Date): boolean {
  * particular incluído.
  */
 export function compativel(r: RegraRepasseResolvivel, ctx: ContextoAtendimento): boolean {
+  // Regra de filial só vale para atendimento daquela filial. Atendimento sem
+  // filial conhecida só casa com regra de todas as filiais.
+  if (r.filialId && r.filialId !== (ctx.filialId ?? null)) return false;
   if (r.convenioId !== null && r.convenioId !== ctx.convenioId) return false;
   if (r.procedimentoId !== null && r.procedimentoId !== ctx.procedimentoId) return false;
   return true;
@@ -95,11 +104,23 @@ export function compativel(r: RegraRepasseResolvivel, ctx: ContextoAtendimento):
 /**
  * Ordem de precedência. Primeiro critério é a `prioridade` do cadastro — o
  * schema a define como "maior prevalece em conflito", então ela vence até a
- * especificidade. Os critérios seguintes existem para o resultado nunca
- * depender da ordem em que o banco devolveu as linhas.
+ * especificidade.
+ *
+ * Depois, **regra da filial do atendimento vence regra de todas as filiais**
+ * (decisão de 17/12/2026): a clínica cadastra regra por filial quando paga o
+ * profissional de outro jeito naquela unidade, e aí a regra geral de todas as
+ * filiais não pode prevalecer nela. Só se nenhuma regra da filial casar é que
+ * as de todas as filiais entram. Dentro de cada grupo vale a especificidade
+ * (convênio + procedimento > convênio > procedimento > geral).
+ *
+ * Os critérios finais existem para o resultado nunca depender da ordem em que
+ * o banco devolveu as linhas.
  */
 export function compararRegras(a: RegraRepasseResolvivel, b: RegraRepasseResolvivel): number {
   if (a.prioridade !== b.prioridade) return b.prioridade - a.prioridade;
+  const fa = a.filialId ? 1 : 0;
+  const fb = b.filialId ? 1 : 0;
+  if (fa !== fb) return fb - fa;
   const ea = especificidade(a);
   const eb = especificidade(b);
   if (ea !== eb) return eb - ea;
@@ -138,7 +159,9 @@ export function descreverRegra(r: RegraRepasseResolvivel): string {
           ? "por procedimento"
           : "geral";
 
-  return `${base} (${escopo})`;
+  return r.filialId
+    ? `${base} (${r.filialNome ?? "filial"} · ${escopo})`
+    : `${base} (${escopo})`;
 }
 
 const formatarNumero = (n: number): string =>

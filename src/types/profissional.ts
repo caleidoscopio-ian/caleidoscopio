@@ -16,6 +16,8 @@ export interface RegraRepasse {
   profissionalId: string
   convenioId: string | null
   procedimentoId: string | null
+  /** null = vale em todas as filiais */
+  filialId: string | null
 
   tipo: 'PERCENTUAL' | 'VALOR_FIXO' | 'VALOR_HORA'
   valor: number
@@ -32,6 +34,7 @@ export interface RegraRepasse {
   // Include opcionais
   convenio?: { id: string; razao_social: string; nome_fantasia: string | null } | null
   procedimento?: { id: string; nome: string; codigo: string | null } | null
+  filial?: { id: string; nome: string } | null
 }
 
 export interface RegraRepasseHistorico {
@@ -86,6 +89,7 @@ export const regraRepasseSchema = z.object({
   descricao: z.string().optional().nullable(),
   convenioId: z.string().optional().nullable(),
   procedimentoId: z.string().optional().nullable(),
+  filialId: z.string().optional().nullable(),
   vigencia_inicio: z.string().min(1, 'Data de início é obrigatória'),
   vigencia_fim: z.string().optional().nullable(),
   prioridade: z.number().int().min(0).max(100).optional(),

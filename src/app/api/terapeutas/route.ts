@@ -215,6 +215,13 @@ export async function GET(request: NextRequest) {
       const filialViaRole = profissional.usuarioId ? filialPorUsuario.get(profissional.usuarioId) : undefined;
       const filialViaVinculo = profissional.filiais.find((f) => f.principal)?.filialId || profissional.filiais[0]?.filialId;
       const filialIdResolvido = filialViaRole || filialViaVinculo || null;
+      // Todas as unidades da pessoa (perfil + vínculos), a principal primeiro:
+      // quem atende em duas filiais aparece nas duas seções da lista
+      const filialIds = [
+        ...new Set(
+          [filialIdResolvido, ...profissional.filiais.map((f) => f.filialId)].filter((x): x is string => !!x)
+        ),
+      ];
 
       return {
         id: profissional.id,
@@ -236,6 +243,7 @@ export async function GET(request: NextRequest) {
         roomAccess: profissional.salas_acesso,
         usuarioId: profissional.usuarioId,
         filialId: filialIdResolvido,
+        filialIds,
         createdAt: profissional.createdAt.toISOString(),
         updatedAt: profissional.updatedAt.toISOString(),
       };

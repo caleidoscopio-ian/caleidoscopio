@@ -546,6 +546,33 @@ não muda nada. Rótulo na tela por `rotuloStatusSap` (`@/lib/sap/status-sap`):
 
 Plano completo das próximas fases: `.claude/plans/MODULO-30-INTEGRACAO-SAP.md`.
 
+## Regra de repasse por filial
+
+`RegraRepasse.filialId` é opcional (20/12/2026): **nulo = todas as filiais**
+(todas as regras antigas), preenchido = só atendimentos daquela filial. A
+clínica pode pagar o mesmo profissional de forma diferente em cada unidade.
+
+- **A escolha mora só em `resolverRegra`** (`@/lib/relatorios/repasse`, pura).
+  Ordem: `prioridade` › **regra da filial do atendimento vence a de todas as
+  filiais** › especificidade (convênio + procedimento > convênio >
+  procedimento > geral) › vigência mais recente › id. Só quando nenhuma regra
+  da filial casa é que as de todas as filiais entram.
+- **Filial do atendimento = carimbo ▸ sala** (`agendamento.filialId`, senão
+  `sala.filialId`), nunca a do perfil do profissional. Atendimento sem filial
+  conhecida só casa com regra de todas as filiais.
+- Quem calcula repasse (`/financeiro` e Pedido de Compra via
+  `@/lib/financeiro/atendimentos`, relatório via `fonte-repasse`) passa
+  `filialId` no contexto e `filialNome` na regra (rótulo "25% (Bragança · geral)").
+- A API valida que a filial é da clínica (400 se não for) e o conflito de
+  "mesmos critérios + vigência sobreposta" inclui a filial — no `POST` e no `PUT`.
+- FK `onDelete: Restrict`: apagar a filial não pode transformar a regra em
+  "todas as filiais" calada. Filial com regra é **desativada**, não apagada
+  (`DELETE /api/filiais`).
+
+A lista de profissionais (`GET /api/terapeutas` devolve `filialIds`) mostra
+quem tem vínculo em várias unidades em **todas** as seções —
+`agruparPorFilial` aceita lista.
+
 ## Status financeiro do atendimento (`/financeiro`)
 
 `agendamento.status_financeiro` é **separado** do status da agenda e só tem

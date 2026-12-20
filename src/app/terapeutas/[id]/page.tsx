@@ -498,6 +498,7 @@ export default function TerapeutaDetalhePage() {
                       <TableHead>Descrição</TableHead>
                       <TableHead>Tipo</TableHead>
                       <TableHead className="text-right">Valor</TableHead>
+                      <TableHead>Filial</TableHead>
                       <TableHead>Convênio</TableHead>
                       <TableHead>Procedimento</TableHead>
                       <TableHead>Vigência</TableHead>
@@ -524,6 +525,13 @@ export default function TerapeutaDetalhePage() {
                             <span className="tabular font-semibold text-ink">
                               {formatValor(Number(regra.valor), regra.tipo)}
                             </span>
+                          </TableCell>
+                          <TableCell>
+                            {regra.filial ? (
+                              regra.filial.nome
+                            ) : (
+                              <StatusPill tom="neutral">Todas</StatusPill>
+                            )}
                           </TableCell>
                           <TableCell>
                             {regra.convenio ? (
