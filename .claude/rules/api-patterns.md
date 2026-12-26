@@ -465,6 +465,18 @@ procedimentos, profissionais e filiais. Toda rota que os grava lê pelo
 - `Procedimento.codigo_externo` é o **centro de custo 2** (`costingCode2`) da
   linha do pedido e **não** é o `codigo` (TUSS/interno) — não reaproveitar um
   pelo outro. O `itemCode` é fixo, de Configurações (`item_padrao`).
+- **Contas bancárias da filial** (`FilialContaBancaria`, 26/12/2026): várias
+  por filial, os quatro campos (banco, agência, conta, nome da conta)
+  obrigatórios em cada uma — linha em branco é descartada, pela metade é
+  recusada. Salvas **junto com a filial**: o corpo traz a lista inteira
+  (`contas`) e `sincronizarContas` (`@/lib/filial-contas`) atualiza as que têm
+  id, cria as novas e **desativa** as que saíram (nunca apaga), na mesma
+  transação do `PUT`. `contas` ausente = não mexe. Filial com conta é
+  desativada, não apagada (FK `Restrict`). Sem conta "principal": o modal de
+  envio do PV pede a escolha quando a filial tem mais de uma. **Banco é o
+  nome** ("Itaú"), nunca número — recusado no formulário e no servidor
+  (`bancoTemNumero`), porque vai assim no Pedido de Venda. As colunas
+  `filiais.banco*` ficaram sem uso (vazias, não apagar).
 - `costingCode` = `codigo_externo_2` do convênio, ou do paciente quando o
   atendimento é particular. Centro de custo **não** vem da filial nem de padrão
   da clínica (mapeamento completo no plano do Módulo 30).
@@ -480,6 +492,16 @@ procedimentos, profissionais e filiais. Toda rota que os grava lê pelo
   base de glosa (XML) ou particular marcado como pago. Recusa por atendimento +
   aviso geral (`avisos` da montagem) no topo da prévia. **Não vale para o PC**:
   o repasse segue liberado para qualquer status.
+- **Pagamento do PV vem do modal de envio** (26/12/2026), real e teste:
+  `formaPagamento` (`PIX` · `CREDITO` · `DEBITO` · `CAIXA/DINHEIRO`) e
+  `dataRecebimento` valem para o **lote**; `banco`/`agencia`/`conta` são
+  **por pedido** (`PedidoMontado.chave` = `cardCode|bpl`, `contas` = contas
+  ativas das filiais do pedido; uma só vai sozinha). `CAIXA/DINHEIRO` manda os
+  três `null`. O corpo traz `pagamento: { forma, dataRecebimento, contas:
+  { [chave]: contaId } }`, validado por `lerPagamentoPedido` e aplicado por
+  `aplicarPagamento` (pura) — conta que não é do pedido ou pedido sem conta
+  → 400, nada enviado. O payload gravado em `SapDocumento.payload` guarda as
+  escolhas (sem coluna nova). **PC não muda.**
 - **Valores vêm de `atendimentosPorIds`** (`@/lib/financeiro/atendimentos`), o
   mesmo cálculo da tela — o pedido não pode mostrar um número e enviar outro.
 - **Token por `tokenSap`** (`@/lib/sap/sessao`): reaproveita o cifrado do banco;
@@ -546,6 +568,34 @@ não muda nada. Rótulo na tela por `rotuloStatusSap` (`@/lib/sap/status-sap`):
 
 Plano completo das próximas fases: `.claude/plans/MODULO-30-INTEGRACAO-SAP.md`.
 
+## Valor do atendimento particular — Tabela de Valores do paciente
+
+Desde 26/12/2026 o valor particular **não é digitado**: vem da Tabela de
+Valores do paciente (aba do prontuário, `/api/pacientes/[id]/tabela-valores`,
+ver `view_patients`, alterar `edit_patients`). Regra única em
+`@/lib/tabela-valores-paciente`:
+
+- **Particular sem o procedimento na tabela é recusado** (400,
+  `codigo: SEM_VALOR_TABELA_PACIENTE`), com o caminho para corrigir — no
+  `POST /api/agendamentos`, na recorrência (`/batch`, conferido **antes** de
+  qualquer escrita) e no `PUT`. Particular sem procedimento também é recusado.
+  O formulário bloqueia antes, mas a regra vale no servidor.
+- **Paciente sem convênio nenhum** (nem `convenioId`, nem `PacienteConvenio`)
+  é sempre particular (`pacienteSemConvenio`), venha o que vier no corpo.
+- O cliente manda `particular: boolean`; `valor_particular` do corpo é só
+  sinal de cliente antigo (`particularDoCorpo`) e o número é ignorado.
+- **O valor é gravado em `agendamento.valor_particular` na marcação** — campo
+  que Financeiro, Pedido de Venda, relatórios e o carimbo do valor cobrado já
+  leem. Mudar a tabela não mexe no que já foi marcado; **editar** um
+  agendamento pega o valor atual. Atendimento `ATENDIDO` mantém o valor, salvo
+  troca de paciente ou procedimento. Corpo que não fala de particular (só
+  status, check-in) não toca no valor.
+- Tabela: um valor ativo por paciente + procedimento (`@@unique`); desativar
+  não apaga, incluir de novo **reativa** a linha; toda mudança grava
+  `PacienteTabelaValorHistorico` na mesma transação. FKs `Restrict`.
+- Os 184 agendamentos anteriores guardam o valor digitado na época e não foram
+  recalculados.
+
 ## Regra de repasse por filial
 
 `RegraRepasse.filialId` é opcional (20/12/2026): **nulo = todas as filiais**
@@ -584,6 +634,13 @@ convênio:   Em aberto ─(manual)─► DS ─(XML)─► Conciliado
                                           └─► Glosado ─(glosa recuperada/acatada)─► Conciliado
 particular: Em aberto ─(manual: pagou)─► Finalizado
 ```
+
+> **Rótulo na tela ≠ nome do enum** (26/12/2026): `CONCILIADO` aparece como
+> **"Aprovado"** (e `CONCILIADO_GLOSA` como "Aprovado c/ glosa" na conciliação
+> de glosas). O enum e o processo ("Conciliação") não mudaram — trocar só em
+> `ROTULO_STATUS_FINANCEIRO` / `STATUS_CONCILIACAO_LABEL`. Na coluna Status PV,
+> atendimento sem Pedido de Venda mostra "Em aberto" (vermelho); o botão do
+> PV é "Gerar Pedido de Venda".
 
 - **Toda troca passa por `@/lib/financeiro/mudar-status`** e grava
   `HistoricoStatusFinanceiro` (anterior, novo, origem, quem, observação) na

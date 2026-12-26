@@ -16,7 +16,8 @@ TODA query a model tenant-specific DEVE incluir `tenantId` no filtro.
 Paciente, Profissional, Agendamento, Prontuario, Atividade, Curriculum, Avaliacao,
 Anamnese, Sala, Procedimento, Trilha, RelatorioClinico, Encaminhamento, PrescricaoMedica,
 Diagnostico, AnexoPaciente, GradeAtendimento, GradeSala, IntegracaoSap,
-HistoricoStatusFinanceiro, SapDocumento, SapDocumentoItem, e todos os models de
+HistoricoStatusFinanceiro, SapDocumento, SapDocumentoItem, PacienteTabelaValor,
+PacienteTabelaValorHistorico, FilialContaBancaria, e todos os models de
 sessão/avaliação.
 
 `IntegracaoSap` tem `tenantId` **único** (uma configuração por clínica): ler com

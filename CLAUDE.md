@@ -155,3 +155,4 @@ NUNCA: `any` type · query sem `tenantId` · import de `src/` · `dangerouslySet
 | 29 | Resultado da Avaliação (Geral / Por Nível / Por Atividade + PDF) | `/historico-sessoes/avaliacao/[id]` | Implementado |
 | 30 | Integração SAP (códigos nos cadastros + configuração + status financeiro) | `/financeiro` (abas Atendimentos/Profissionais), cadastros, `/configuracoes` | Envio real de PV/PC, conciliação de status e confirmação de pedido incerto prontos (29/11/2026); falta homologação ponta a ponta |
 | 31 | Configurações da clínica (integrações e padrões, sem valor fixo no código) | `/configuracoes` | Implementado (aba Integração SAP) |
+| 32 | Tabela de Valores do paciente (valor do particular por procedimento, obrigatório no agendamento) | `/prontuario/[id]` (aba Tabela de Valores), `/agenda` | Implementado (26/12/2026) |

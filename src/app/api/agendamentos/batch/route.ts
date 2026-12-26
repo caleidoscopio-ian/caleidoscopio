@@ -8,6 +8,7 @@ import { montarCarimboCriacao } from "@/lib/carimbo-agendamento";
 import { escopoFilialDoUsuario } from "@/lib/filial-pessoa";
 import { validarFilialDaSala } from "@/lib/validar-filial-agendamento";
 import { avisosDoAgendamento } from "@/lib/avisos-agendamento";
+import { particularDoCorpo, pacienteSemConvenio, resolverValorParticular } from "@/lib/tabela-valores-paciente";
 
 // API para criar múltiplos agendamentos de uma vez
 export async function POST(request: NextRequest) {
@@ -55,7 +56,6 @@ export async function POST(request: NextRequest) {
       procedimento,
       status = StatusAgendamento.AGENDADO,
       observacoes,
-      valor_particular,
       // Quando a recorrência é adicionada a um agendamento que já existe
       // (editar um avulso e ligar a repetição), o id dele vem aqui para que
       // todas as ocorrências fiquem na mesma série
@@ -138,6 +138,18 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    // Particular: um valor só para toda a recorrência, da Tabela de Valores do
+    // paciente. Conferido ANTES de qualquer escrita (a série de origem é
+    // atualizada logo abaixo) — sem valor, nada é criado.
+    const particular =
+      particularDoCorpo(body) === true || (await pacienteSemConvenio(user.tenant.id, pacienteId));
+    let valorParticularNormalizado: number | null = null;
+    if (particular) {
+      const r = await resolverValorParticular({ tenantId: user.tenant.id, pacienteId, procedimentoId: procedimento });
+      if (!r.ok) return NextResponse.json({ error: r.erro, codigo: r.codigo }, { status: 400 });
+      valorParticularNormalizado = r.valor;
+    }
+
     // Processar cada data
     const resultados = [];
 
@@ -207,14 +219,6 @@ export async function POST(request: NextRequest) {
         });
       }
     }
-
-    // Mesmo valor particular para todas as ocorrências da recorrência
-    const valorParticularNormalizado =
-      valor_particular === null || valor_particular === undefined || valor_particular === ""
-        ? null
-        : Number.isFinite(Number(valor_particular)) && Number(valor_particular) >= 0
-          ? Number(valor_particular)
-          : null;
 
     // Agenda do profissional e da sala na JANELA das datas pedidas, carregada
     // uma vez só.

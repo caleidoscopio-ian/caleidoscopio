@@ -6,7 +6,7 @@ import { urlDoAmbiente } from "@/lib/sap/config";
 import { enviarPedidoSap } from "@/lib/sap/cliente";
 import { tokenSap } from "@/lib/sap/sessao";
 import { prepararPedidos } from "@/lib/sap/preparar-pedidos";
-import type { TipoPedidoSap } from "@/lib/sap/montar-pedidos";
+import { aplicarPagamento, lerPagamentoPedido, type TipoPedidoSap } from "@/lib/sap/montar-pedidos";
 import type { ResultadoPedidoTeste } from "@/types/financeiro";
 
 const MAX_ATENDIMENTOS = 50;
@@ -28,7 +28,8 @@ function carimbo(agora = new Date()): string {
 
 /**
  * POST — pedido de TESTE ao SAP a partir de atendimentos selecionados em /financeiro.
- * Corpo: { tipo: "PV" | "PC", ids: string[], enviar?: boolean }
+ * Corpo: { tipo: "PV" | "PC", ids: string[], enviar?: boolean, pagamento? }
+ * (`pagamento` só no PV, obrigatório no envio — igual ao envio real)
  *
  * - `enviar` ausente/false: só a prévia (payloads, recusados, bloqueios). Não chama o SAP.
  * - `enviar: true`: envia, SÓ em homologação, e NÃO grava nada no atendimento —
@@ -84,13 +85,23 @@ export async function POST(request: NextRequest) {
     const urlBase = urlDoAmbiente(config);
     if (!urlBase) return NextResponse.json({ success: false, error: "URL de homologação não preenchida." }, { status: 400 });
 
+    // PV: forma de pagamento, data de recebimento e conta escolhidas no modal
+    let pedidos = montagem.pedidos;
+    if (tipo === "PV") {
+      const lido = lerPagamentoPedido(body.pagamento);
+      if (!lido.ok) return NextResponse.json({ success: false, error: lido.erro }, { status: 400 });
+      const aplicado = aplicarPagamento(pedidos, lido.pagamento);
+      if (!aplicado.ok) return NextResponse.json({ success: false, error: aplicado.erro }, { status: 400 });
+      pedidos = aplicado.pedidos;
+    }
+
     let token = await tokenSap(config);
     if (!token.ok)
-      return NextResponse.json({ ...base, enviado: false, erroLogin: token.mensagem, diagnosticoLogin: token.diagnostico ?? null });
+      return NextResponse.json({ ...base, pedidos, enviado: false, erroLogin: token.mensagem, diagnosticoLogin: token.diagnostico ?? null });
 
     const resultados: ResultadoPedidoTeste[] = [];
     let jaRelogou = false;
-    for (const p of montagem.pedidos) {
+    for (const p of pedidos) {
       const tempoLimiteMs = config.tempo_limite_segundos * 1000;
       let r = await enviarPedidoSap({ urlBase, tipo: tipo as TipoPedidoSap, token: token.token, payload: p.payload, tempoLimiteMs });
       // 401 vem antes de processar: seguro relogar UMA vez e repetir
@@ -113,7 +124,7 @@ export async function POST(request: NextRequest) {
       if (!token.ok) break;
     }
 
-    return NextResponse.json({ ...base, enviado: true, resultados, naoEnviados: montagem.pedidos.length - resultados.length });
+    return NextResponse.json({ ...base, pedidos, enviado: true, resultados, naoEnviados: pedidos.length - resultados.length });
   } catch (error) {
     const { ref, classificacao } = registrarErroApi(
       { rota: "/api/financeiro/sap/teste", acao: "POST", tenantId: user?.tenant?.id, usuarioId: user?.id },

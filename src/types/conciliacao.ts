@@ -1,8 +1,8 @@
 export type StatusConciliacao = "CONCILIADO" | "CONCILIADO_GLOSA" | "NAO_ENCONTRADO" | "REVISAR";
 
 export const STATUS_CONCILIACAO_LABEL: Record<StatusConciliacao, string> = {
-  CONCILIADO:       "Conciliado",
-  CONCILIADO_GLOSA: "Conciliado c/ glosa",
+  CONCILIADO:       "Aprovado",
+  CONCILIADO_GLOSA: "Aprovado c/ glosa",
   NAO_ENCONTRADO:   "Não encontrado",
   REVISAR:          "Revisar",
 };

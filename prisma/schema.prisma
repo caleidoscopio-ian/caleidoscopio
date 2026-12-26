@@ -97,6 +97,7 @@ model Procedimento {
 
   agendamentos        agendamento[]
   tabelasConvenio     ConvenioTabela[]
+  tabelasPaciente     PacienteTabelaValor[]
   regrasRepasse       RegraRepasse[]
   pacoteProcedimentos PacoteProcedimento[]
   filial              Filial?              @relation(fields: [filialId], references: [id], onDelete: SetNull)
@@ -424,6 +425,7 @@ model paciente {
   convenio               Convenio?             @relation(fields: [convenioId], references: [id])
   responsaveis           PacienteResponsavel[]
   convenios              PacienteConvenio[]
+  tabelaValores          PacienteTabelaValor[]
   glosas                 Glosa[]
 
   @@unique([tenantId, cpf])
@@ -1162,6 +1164,60 @@ model ConvenioTabela {
   @@map("convenio_tabelas")
 }
 
+// ========================================
+// TABELA DE VALORES DO PACIENTE (atendimento particular)
+// ========================================
+// O valor do atendimento particular vem daqui (decisão de 26/12/2026), não é
+// mais digitado no agendamento. Um valor ATUAL por paciente + procedimento —
+// desativar e incluir de novo reativa a mesma linha; o que valia antes fica
+// no histórico. O agendamento grava o valor do dia em que foi marcado em
+// `agendamento.valor_particular` (mudar a tabela não mexe no que já foi marcado).
+// Restrict nas duas pontas: paciente e procedimento são desativados, nunca
+// apagados, e apagar um deles não pode levar os preços junto.
+
+model PacienteTabelaValor {
+  id             String  @id @default(uuid())
+  tenantId       String
+  pacienteId     String
+  procedimentoId String
+  valor          Decimal @db.Decimal(10, 2)
+  observacao     String?
+  ativo          Boolean @default(true)
+
+  atualizado_por      String?
+  atualizado_por_nome String?
+  createdAt           DateTime @default(now())
+  updatedAt           DateTime @default(now()) @updatedAt
+
+  paciente     paciente                       @relation(fields: [pacienteId], references: [id], onDelete: Restrict)
+  procedimento Procedimento                   @relation(fields: [procedimentoId], references: [id], onDelete: Restrict)
+  historico    PacienteTabelaValorHistorico[]
+
+  @@unique([pacienteId, procedimentoId])
+  @@index([tenantId])
+  @@index([procedimentoId])
+  @@map("paciente_tabela_valores")
+}
+
+model PacienteTabelaValorHistorico {
+  id             String   @id @default(uuid())
+  tenantId       String
+  tabelaValorId  String
+  tipo_alteracao String // CRIACAO, ALTERACAO, DESATIVACAO, REATIVACAO
+  valor_anterior Decimal? @db.Decimal(10, 2)
+  valor_novo     Decimal? @db.Decimal(10, 2)
+  observacao     String?
+  usuario_id     String
+  usuario_nome   String
+  createdAt      DateTime @default(now())
+
+  tabelaValor PacienteTabelaValor @relation(fields: [tabelaValorId], references: [id], onDelete: Restrict)
+
+  @@index([tabelaValorId])
+  @@index([tenantId])
+  @@map("paciente_tabela_valores_historico")
+}
+
 model ConvenioAnexo {
   id             String            @id @default(uuid())
   convenioId     String
@@ -1792,6 +1848,12 @@ model Filial {
   sap_centro_custo     String? // Integração SAP: costingCode
   sap_centro_custo_2   String? // Integração SAP: costingCode2
   sap_projeto          String? // Integração SAP: projectCode
+  // SEM USO desde 26/12/2026: substituídas por FilialContaBancaria (a filial
+  // pode ter várias contas). Ficaram no banco, vazias — não apagar coluna.
+  banco                String?
+  banco_agencia        String?
+  banco_conta          String?
+  banco_nome_conta     String?
   tipo_estabelecimento String?
   cidade               String?
   endereco             String?  @db.Text // Legado — fallback de exibição
@@ -1822,11 +1884,36 @@ model Filial {
   procedimentos Procedimento[]
   usuarioRoles  UsuarioRole[]
   grades        GradeAtendimento[]
+  contasBancarias FilialContaBancaria[]
 
   @@unique([tenantId, nome])
   @@index([tenantId])
   @@index([tenantId, ativo])
   @@map("filiais")
+}
+
+// Contas bancárias da filial (26/12/2026), para envio ao SAP. Várias por
+// filial, sem "principal": quem envia escolhe a conta no modal do SAP quando
+// houver mais de uma. Os quatro campos são obrigatórios — conta pela metade
+// não serve. Remover = desativar (nunca apaga); Restrict: apagar a filial não
+// leva as contas junto (filial com conta é desativada, não apagada).
+model FilialContaBancaria {
+  id         String   @id @default(uuid())
+  tenantId   String
+  filialId   String
+  banco      String // código e/ou nome do banco (ex.: "341 - Itaú")
+  agencia    String // com dígito, como digitado ("1234-5")
+  conta      String
+  nome_conta String // titular / nome da conta
+  ativo      Boolean  @default(true)
+  createdAt  DateTime @default(now())
+  updatedAt  DateTime @default(now()) @updatedAt
+
+  filial Filial @relation(fields: [filialId], references: [id], onDelete: Restrict)
+
+  @@index([tenantId])
+  @@index([filialId])
+  @@map("filial_contas_bancarias")
 }
 
 model ProfissionalFilial {

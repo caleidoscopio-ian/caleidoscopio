@@ -460,7 +460,7 @@ function FinanceiroConteudo() {
                       title={selecao.size > 300 ? "No máximo 300 atendimentos por envio" : undefined}
                     >
                       {repasse ? <HandCoins /> : <ReceiptText />}
-                      {repasse ? "Gerar Repasse" : "Gerar Faturamento"}
+                      {repasse ? "Gerar Repasse" : "Gerar Pedido de Venda"}
                     </ActionButton>
                   </>
                 )}

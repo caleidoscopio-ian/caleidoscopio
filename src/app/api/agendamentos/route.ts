@@ -5,16 +5,12 @@ import { getAuthenticatedUser, hasPermission, isAdminUser } from "@/lib/auth/ser
 import { StatusAgendamento } from "@/types/agendamento";
 import { calcularPrecoProcedimento } from "@/lib/preco-procedimento";
 
-const normalizarValorParticular = (v: unknown): number | null => {
-  if (v === null || v === undefined || v === "") return null;
-  const n = Number(v);
-  return Number.isFinite(n) && n >= 0 ? n : null;
-};
 import { registrarErroApi } from "@/lib/erro-prisma";
 import { montarCarimboCriacao } from "@/lib/carimbo-agendamento";
 import { escopoFilialDoUsuario, intersecaoFilial } from "@/lib/filial-pessoa";
 import { validarFilialDaSala } from "@/lib/validar-filial-agendamento";
 import { avisosDoAgendamento } from "@/lib/avisos-agendamento";
+import { particularDoCorpo, pacienteSemConvenio, resolverValorParticular } from "@/lib/tabela-valores-paciente";
 
 // GET - Listar agendamentos com filtros
 export async function GET(request: NextRequest) {
@@ -355,7 +351,6 @@ export async function POST(request: NextRequest) {
       procedimento,
       status = StatusAgendamento.AGENDADO,
       observacoes,
-      valor_particular,
       // Módulo 26: unidade do atendimento, escolhida no formulário.
       // Ausente = derivada da sala pela validação.
       filialId,
@@ -511,6 +506,17 @@ export async function POST(request: NextRequest) {
       }
     }
 
+    // Particular: o valor vem da Tabela de Valores do paciente e é obrigatório.
+    // Paciente sem convênio é sempre particular, venha o que vier no corpo.
+    const particular =
+      particularDoCorpo(body) === true || (await pacienteSemConvenio(user.tenant.id, pacienteId));
+    let valorParticular: number | null = null;
+    if (particular) {
+      const r = await resolverValorParticular({ tenantId: user.tenant.id, pacienteId, procedimentoId: procedimento });
+      if (!r.ok) return NextResponse.json({ error: r.erro, codigo: r.codigo }, { status: 400 });
+      valorParticular = r.valor;
+    }
+
     console.log(
       `📝 Criando agendamento para "${paciente.nome}" com "${profissional.nome}" na clínica "${user.tenant.name}"`
     );
@@ -528,7 +534,7 @@ export async function POST(request: NextRequest) {
         procedimentoId: procedimento || null,
         status,
         observacoes,
-        valor_particular: normalizarValorParticular(valor_particular),
+        valor_particular: valorParticular,
         // Congela filial e especialidade da competência. A filial vem validada
         // contra a sala, não derivada do perfil do profissional.
         ...(await montarCarimboCriacao(user.tenant.id, profissionalId, filialResolvida)),

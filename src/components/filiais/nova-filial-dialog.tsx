@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { SecaoIntegracaoSap } from "@/components/sap/secao-integracao-sap";
+import { SecaoDadosBancarios, contasParaEnvio, contasSchema } from "@/components/filiais/secao-dados-bancarios";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
@@ -46,6 +47,7 @@ const schema = z.object({
   sap_centro_custo:      z.string().max(50, "No máximo 50 caracteres").optional(),
   sap_centro_custo_2:    z.string().max(50, "No máximo 50 caracteres").optional(),
   sap_projeto:           z.string().max(50, "No máximo 50 caracteres").optional(),
+  contas:                contasSchema,
 });
 
 type FormData = z.infer<typeof schema>;
@@ -63,6 +65,7 @@ export function NovaFilialDialog({ onSuccess }: Props) {
     defaultValues: {
       nome: "", razao_social: "", cnpj: "", cnes: "", tipo_estabelecimento: "",
       sap_bpl_id: "", sap_centro_custo: "", sap_centro_custo_2: "", sap_projeto: "",
+      contas: [],
       cep: "", logradouro: "", numero: "", complemento: "", bairro: "", cidade: "", estado: "",
       endereco: "", telefone: "", email: "", cor: "#3b82f6",
     },
@@ -89,7 +92,7 @@ export function NovaFilialDialog({ onSuccess }: Props) {
           "X-User-Data": btoa(JSON.stringify(user)),
           "X-Auth-Token": user.token,
         },
-        body: JSON.stringify(data),
+        body: JSON.stringify({ ...data, contas: contasParaEnvio(data.contas) }),
       });
       const result = await res.json();
       if (!result.success) throw new Error(result.error);
@@ -258,6 +261,7 @@ export function NovaFilialDialog({ onSuccess }: Props) {
               )} />
             </div>
 
+            <SecaoDadosBancarios control={form.control} />
             <FormField control={form.control} name="cor" render={({ field }) => (
               <FormItem>
                 <FormLabel>Cor de Identificação</FormLabel>

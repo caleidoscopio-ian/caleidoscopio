@@ -1,11 +1,12 @@
 // Helper para calcular o preço efetivo de um procedimento em um atendimento.
-//   1. Valor particular informado no agendamento → vence (foi combinado caso a caso)
+//   1. Valor particular gravado no agendamento → vence
 //   2. Paciente com convênio E entrada em ConvenioTabela p/ o procedimento → valor_convenio
 //   3. Senão → null (sem valor)
 //
-// Particular não tem tabela de preços: cada atendimento pode ter um valor
-// diferente, então ele é digitado no momento do agendamento e gravado em
-// agendamento.valor_particular.
+// Desde 26/12/2026 o valor particular vem da Tabela de Valores do PACIENTE
+// (@/lib/tabela-valores-paciente) e é gravado em agendamento.valor_particular
+// na marcação — não é mais digitado. Os 184 agendamentos anteriores guardam o
+// valor que foi digitado na época e continuam valendo como estão.
 
 export type OrigemPreco = "convenio" | "particular" | null;
 

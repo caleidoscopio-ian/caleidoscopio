@@ -48,7 +48,7 @@ import {
   opcoesEscopo,
   type EscopoSerie,
 } from "@/lib/serie-agendamento";
-import { NovoAgendamentoForm } from "@/components/forms/novo-agendamento-form";
+import { NovoAgendamentoForm, type ValorPaciente } from "@/components/forms/novo-agendamento-form";
 import { Agendamento, StatusAgendamento } from "@/types/agendamento";
 import { useRouter } from "next/navigation";
 import { useAuth } from "@/hooks/useAuth";
@@ -561,6 +561,17 @@ function AgendaPageContent() {
     }
   };
 
+  // Tabela de Valores do paciente: valor do atendimento particular
+  const fetchTabelaPaciente = async (pacienteId: string): Promise<ValorPaciente[]> => {
+    if (!user) return [];
+    const res = await fetch(`/api/pacientes/${pacienteId}/tabela-valores`, {
+      headers: { "X-User-Data": btoa(JSON.stringify(user)), "X-Auth-Token": user.token },
+    });
+    const result = (await res.json()) as { success?: boolean; data?: { procedimentoId: string; valor: string | number }[] };
+    if (!result.success || !result.data) throw new Error("Tabela de valores indisponível");
+    return result.data.map((t) => ({ procedimentoId: t.procedimentoId, valor: Number(t.valor) }));
+  };
+
   const handleNovoAgendamento = async (data: any) => {
     try {
       // Verificar autenticação
@@ -603,7 +614,7 @@ function AgendaPageContent() {
             procedimento: data.procedimento,
             status: data.status,
             observacoes: data.observacoes,
-            valor_particular: data.valor_particular ?? null,
+            particular: data.particular === true,
           }),
         });
 
@@ -655,7 +666,7 @@ function AgendaPageContent() {
             procedimento: data.procedimento,
             status: data.status,
             observacoes: data.observacoes,
-            valor_particular: data.valor_particular ?? null,
+            particular: data.particular === true,
           }),
         });
 
@@ -945,10 +956,8 @@ function AgendaPageContent() {
       procedimento: agendamento.procedimentoId || undefined,
       status: agendamento.status,
       observacoes: agendamento.observacoes || "",
-      valor_particular:
-        agendamento.valor_particular != null
-          ? Number(agendamento.valor_particular)
-          : undefined,
+      // Particular gravado: a edição abre em Particular, com o valor da tabela
+      particular: agendamento.valor_particular != null,
     });
     setSelectedAgendamento(agendamento);
     setEscopoEdicao("single");
@@ -991,7 +1000,7 @@ function AgendaPageContent() {
           procedimento: data.procedimento,
           status: data.status,
           observacoes: data.observacoes,
-          valor_particular: data.valor_particular ?? null,
+          particular: data.particular === true,
         }),
       });
 
@@ -1034,7 +1043,7 @@ function AgendaPageContent() {
             procedimento: data.procedimento,
             status: data.status,
             observacoes: data.observacoes,
-            valor_particular: data.valor_particular ?? null,
+            particular: data.particular === true,
             agendamentoOrigemId: data.id,
           }),
         });
@@ -1396,6 +1405,7 @@ function AgendaPageContent() {
             defaultValues={novoAgendamentoDefaults}
             onFetchGrade={fetchGrade}
             onFetchTabelaConvenio={fetchTabelaConvenio}
+            onFetchTabelaPaciente={fetchTabelaPaciente}
             onFetchFiliais={fetchFiliaisDoProfissional}
           />
         </DialogContent>
@@ -1467,6 +1477,7 @@ function AgendaPageContent() {
             defaultValues={editarAgendamentoDefaults}
             onFetchGrade={fetchGrade}
             onFetchTabelaConvenio={fetchTabelaConvenio}
+            onFetchTabelaPaciente={fetchTabelaPaciente}
             onFetchFiliais={fetchFiliaisDoProfissional}
           />
         </DialogContent>

@@ -16,6 +16,7 @@ import {
 } from "@/components/ui/form";
 import { Input } from "@/components/ui/input";
 import { SecaoIntegracaoSap } from "@/components/sap/secao-integracao-sap";
+import { SecaoDadosBancarios, contasIniciais, contasParaEnvio, contasSchema } from "@/components/filiais/secao-dados-bancarios";
 import {
   Select, SelectContent, SelectItem, SelectTrigger, SelectValue,
 } from "@/components/ui/select";
@@ -48,6 +49,7 @@ const schema = z.object({
   sap_centro_custo_2:    z.string().max(50, "No máximo 50 caracteres").optional(),
   sap_projeto:           z.string().max(50, "No máximo 50 caracteres").optional(),
   ativo:                 z.boolean().optional(),
+  contas:                contasSchema,
 });
 
 type FormData = z.infer<typeof schema>;
@@ -64,6 +66,7 @@ function buildDefaultValues(filial: Filial): FormData {
     sap_centro_custo:     filial.sap_centro_custo || "",
     sap_centro_custo_2:   filial.sap_centro_custo_2 || "",
     sap_projeto:          filial.sap_projeto || "",
+    contas:               contasIniciais(filial.contasBancarias),
     tipo_estabelecimento: filial.tipo_estabelecimento || "",
     cep:                  filial.cep || "",
     logradouro:           filial.logradouro || "",
@@ -119,7 +122,7 @@ export function EditarFilialDialog({ filial, onSuccess }: Props) {
           "X-User-Data": btoa(JSON.stringify(user)),
           "X-Auth-Token": user.token,
         },
-        body: JSON.stringify({ id: filial.id, ...data }),
+        body: JSON.stringify({ id: filial.id, ...data, contas: contasParaEnvio(data.contas) }),
       });
       const result = await res.json();
       if (!result.success) throw new Error(result.error);
@@ -287,6 +290,7 @@ export function EditarFilialDialog({ filial, onSuccess }: Props) {
               )} />
             </div>
 
+            <SecaoDadosBancarios control={form.control} />
             <FormField control={form.control} name="cor" render={({ field }) => (
               <FormItem>
                 <FormLabel>Cor de Identificação</FormLabel>

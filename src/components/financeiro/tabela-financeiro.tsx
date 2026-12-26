@@ -183,7 +183,10 @@ export function TabelaFinanceiro({ aba, linhas, selecionados, onAlternar, onAlte
                       ) : (
                         <StatusPill tom={statusSap.tom} ponto>{statusSap.rotulo}</StatusPill>
                       )
-                    ) : <Vazio />}
+                    ) : repasse ? <Vazio /> : (
+                      // Sem Pedido de Venda enviado: o faturamento ainda está por fazer
+                      <StatusPill tom="danger" ponto>Em aberto</StatusPill>
+                    )}
                   </TableCell>
                   <TableCell>
                     <IconButton

@@ -18,6 +18,12 @@
  *              projectCode  projeto da filial ▸ projeto padrão ▸ null
  *              usage        só PV: utilização convênio/particular
  *
+ *   só PV, escolhidos no modal de envio (26/12/2026) — `aplicarPagamento`:
+ *              formaPagamento   PIX · CREDITO · DEBITO · CAIXA/DINHEIRO (um para o lote)
+ *              dataRecebimento  yyyy-MM-dd (uma para o lote)
+ *              banco/agencia/conta  conta da filial, escolhida POR PEDIDO;
+ *                           null em CAIXA/DINHEIRO
+ *
  * Um pedido por `cardCode` + BPL (o BPL vai no cabeçalho: o mesmo convênio
  * em duas filiais com BPLs diferentes vira dois pedidos; filiais com o mesmo
  * BPL vão juntas), uma linha por atendimento. Atendimento
@@ -44,7 +50,45 @@ export interface PedidoSapPayload {
   docDueDate: string;
   comments: string;
   bpL_IDAssignedToInvoice: number;
+  /** só PV — preenchidos por `aplicarPagamento` */
+  formaPagamento?: FormaPagamentoSap;
+  dataRecebimento?: string;
+  banco?: string | null;
+  agencia?: string | null;
+  conta?: string | null;
   documentLines: LinhaPedidoSap[];
+}
+
+/** Formas de pagamento do Pedido de Venda — o texto é o que o SAP recebe */
+export const FORMAS_PAGAMENTO_SAP = ["PIX", "CREDITO", "DEBITO", "CAIXA/DINHEIRO"] as const;
+export type FormaPagamentoSap = (typeof FORMAS_PAGAMENTO_SAP)[number];
+
+export const ROTULO_FORMA_PAGAMENTO: Record<FormaPagamentoSap, string> = {
+  PIX: "PIX",
+  CREDITO: "Crédito",
+  DEBITO: "Débito",
+  "CAIXA/DINHEIRO": "Caixa/Dinheiro",
+};
+
+/** Caixa/Dinheiro não tem conta: banco, agência e conta vão `null` */
+export const formaPedeConta = (f: FormaPagamentoSap) => f !== "CAIXA/DINHEIRO";
+
+/** Conta bancária ativa de uma filial do pedido */
+export interface ContaParaPedido {
+  id: string;
+  filial: string;
+  banco: string;
+  agencia: string;
+  conta: string;
+  nome_conta: string;
+}
+
+/** Escolhas do modal de envio do PV */
+export interface PagamentoPedido {
+  forma: FormaPagamentoSap;
+  dataRecebimento: string;
+  /** chave do pedido → id da conta (pedido com uma conta só pode faltar aqui) */
+  contas: Record<string, string>;
 }
 
 export interface AtendimentoParaPedido {
@@ -61,7 +105,7 @@ export interface AtendimentoParaPedido {
   /** projeto SAP da filial do atendimento */
   projetoFilial: string | null;
   /** filial do atendimento e o BPL dela (null = sem filial ou sem BPL preenchido) */
-  filial: { nome: string | null; bpl: number | null };
+  filial: { nome: string | null; bpl: number | null; contas?: ContaParaPedido[] };
   valorCobrado: number | null;
   valorRepasse: number | null;
   /** já está num pedido ATIVO deste tipo — recusar (o banco também impede) */
@@ -86,6 +130,8 @@ export interface LinhaDescrita {
 }
 
 export interface PedidoMontado {
+  /** `cardCode|bpl` — identifica o pedido entre a prévia e o envio */
+  chave: string;
   cardCode: string;
   /** filial do SAP do cabeçalho */
   bpl: number;
@@ -96,6 +142,8 @@ export interface PedidoMontado {
   /** mesma ordem de `documentLines` */
   linhas: LinhaDescrita[];
   total: number;
+  /** só PV: contas ativas das filiais do pedido, para escolher no modal */
+  contas: ContaParaPedido[];
   payload: PedidoSapPayload;
 }
 
@@ -135,7 +183,14 @@ export function montarPedidos(
   let emAberto = 0;
   const grupos = new Map<
     string,
-    { cardCode: string; bpl: number; parceiro: string; filiais: Set<string>; linhas: { a: AtendimentoParaPedido; linha: LinhaPedidoSap }[] }
+    {
+      cardCode: string;
+      bpl: number;
+      parceiro: string;
+      filiais: Set<string>;
+      contas: Map<string, ContaParaPedido>;
+      linhas: { a: AtendimentoParaPedido; linha: LinhaPedidoSap }[];
+    }
   >();
 
   const ordenados = [...atendimentos].sort((x, y) => x.data.localeCompare(y.data));
@@ -217,10 +272,12 @@ export function montarPedidos(
       bpl,
       parceiro: pv ? a.cliente.nome : a.profissional.nome,
       filiais: new Set<string>(),
+      contas: new Map<string, ContaParaPedido>(),
       linhas: [],
     };
     g.linhas.push({ a, linha });
     g.filiais.add(a.filial.nome as string);
+    if (pv) for (const c of a.filial.contas ?? []) g.contas.set(c.id, c);
     grupos.set(chave, g);
   }
 
@@ -229,6 +286,7 @@ export function montarPedidos(
     bloqueios.length > 0
       ? []
       : lista.map((g, i) => ({
+          chave: `${g.cardCode}|${g.bpl}`,
           cardCode: g.cardCode,
           bpl: g.bpl,
           filiais: [...g.filiais].sort((x, y) => x.localeCompare(y, "pt-BR")),
@@ -240,6 +298,7 @@ export function montarPedidos(
             valor: l.linha.price,
           })),
           total: arred(g.linhas.reduce((s, l) => s + l.linha.price, 0)),
+          contas: [...g.contas.values()],
           payload: {
             cardCode: g.cardCode,
             docDate: opcoes.hoje,
@@ -261,4 +320,78 @@ export function montarPedidos(
       : [];
 
   return { bloqueios, avisos, pedidos, recusados };
+}
+
+/** Data civil válida em `yyyy-MM-dd` (sem conversão de fuso) */
+function dataCivilValida(v: string): boolean {
+  if (!/^\d{4}-\d{2}-\d{2}$/.test(v)) return false;
+  const [a, m, d] = v.split("-").map(Number);
+  const dt = new Date(Date.UTC(a, m - 1, d));
+  return a >= 2000 && a <= 2100 && dt.getUTCFullYear() === a && dt.getUTCMonth() === m - 1 && dt.getUTCDate() === d;
+}
+
+/** Lê `body.pagamento` do envio de PV. Devolve o erro em texto se inválido. */
+export function lerPagamentoPedido(bruto: unknown): { ok: true; pagamento: PagamentoPedido } | { ok: false; erro: string } {
+  if (!bruto || typeof bruto !== "object") return { ok: false, erro: "Escolha a forma de pagamento e a data de recebimento." };
+  const r = bruto as Record<string, unknown>;
+  const forma = r.forma;
+  if (typeof forma !== "string" || !(FORMAS_PAGAMENTO_SAP as readonly string[]).includes(forma))
+    return { ok: false, erro: "Forma de pagamento inválida." };
+  const data = typeof r.dataRecebimento === "string" ? r.dataRecebimento.trim() : "";
+  if (!dataCivilValida(data)) return { ok: false, erro: "Data de recebimento inválida." };
+  const contas: Record<string, string> = {};
+  if (r.contas !== undefined && r.contas !== null) {
+    if (typeof r.contas !== "object" || Array.isArray(r.contas)) return { ok: false, erro: "Contas bancárias: formato inválido." };
+    for (const [k, v] of Object.entries(r.contas as Record<string, unknown>)) {
+      if (typeof v === "string" && v.length > 0 && v.length <= 64 && k.length <= 200) contas[k] = v;
+    }
+  }
+  return { ok: true, pagamento: { forma: forma as FormaPagamentoSap, dataRecebimento: data, contas } };
+}
+
+/** Conta que vai no pedido: a escolhida (se for do pedido) ou a única que existe */
+export function contaDoPedido(p: PedidoMontado, escolhidas: Record<string, string>): ContaParaPedido | null {
+  const id = escolhidas[p.chave];
+  if (id) return p.contas.find((c) => c.id === id) ?? null;
+  return p.contas.length === 1 ? p.contas[0] : null;
+}
+
+/** Payload do PV com os campos de pagamento, na ordem do exemplo do SAP */
+export function payloadComPagamento(
+  payload: PedidoSapPayload,
+  forma: FormaPagamentoSap,
+  dataRecebimento: string,
+  conta: Pick<ContaParaPedido, "banco" | "agencia" | "conta"> | null
+): PedidoSapPayload {
+  const { documentLines, ...cabecalho } = payload;
+  const comConta = formaPedeConta(forma) && conta;
+  return {
+    ...cabecalho,
+    formaPagamento: forma,
+    dataRecebimento,
+    banco: comConta ? conta.banco : null,
+    agencia: comConta ? conta.agencia : null,
+    conta: comConta ? conta.conta : null,
+    documentLines,
+  };
+}
+
+/**
+ * Aplica as escolhas do modal nos pedidos de VENDA. Sem forma que pede conta,
+ * todo pedido precisa de uma conta da sua filial — nunca enviar pela metade.
+ */
+export function aplicarPagamento(
+  pedidos: PedidoMontado[],
+  pagamento: PagamentoPedido
+): { ok: true; pedidos: PedidoMontado[] } | { ok: false; erro: string } {
+  const pedeConta = formaPedeConta(pagamento.forma);
+  const faltando: string[] = [];
+  const prontos = pedidos.map((p) => {
+    const conta = pedeConta ? contaDoPedido(p, pagamento.contas) : null;
+    if (pedeConta && !conta) faltando.push(p.contas.length === 0 ? `${p.parceiro} (filial ${p.filiais.join(", ")} sem conta cadastrada)` : p.parceiro);
+    return { ...p, payload: payloadComPagamento(p.payload, pagamento.forma, pagamento.dataRecebimento, conta) };
+  });
+  if (faltando.length > 0)
+    return { ok: false, erro: `Escolha a conta bancária do pedido: ${faltando.join("; ")}.` };
+  return { ok: true, pedidos: prontos };
 }

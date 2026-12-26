@@ -13,6 +13,7 @@ import {
 import { montarCarimboCriacao, resolverValorCobrado } from "@/lib/carimbo-agendamento";
 import { escopoFilialDoUsuario } from "@/lib/filial-pessoa";
 import { validarFilialDaSala } from "@/lib/validar-filial-agendamento";
+import { particularDoCorpo, pacienteSemConvenio, resolverValorParticular } from "@/lib/tabela-valores-paciente";
 
 // GET - Buscar agendamento específico
 export async function GET(
@@ -270,12 +271,39 @@ export async function PUT(
     }
     if (body.observacoes !== undefined)
       updateData.observacoes = body.observacoes;
-    if (body.valor_particular !== undefined) {
-      const v = body.valor_particular;
-      updateData.valor_particular =
-        v === null || v === "" || !Number.isFinite(Number(v)) || Number(v) < 0
-          ? null
-          : Number(v);
+
+    // Particular: o valor vem da Tabela de Valores do paciente
+    // (@/lib/tabela-valores-paciente). Editar o agendamento pega o valor ATUAL
+    // da tabela — é assim que um agendamento futuro passa a usar um preço novo.
+    // Atendimento já realizado mantém o valor do dia, a menos que paciente ou
+    // procedimento mudem. Corpo que não fala de particular (só status, p. ex.
+    // o check-in) não mexe no valor.
+    {
+      const particularPedido = particularDoCorpo(body);
+      const pacienteFinal: string = body.pacienteId || agendamentoExistente.pacienteId;
+      const procedimentoFinal: string | null =
+        body.procedimento !== undefined ? body.procedimento || null : agendamentoExistente.procedimentoId;
+      const mudouPacienteOuProcedimento =
+        pacienteFinal !== agendamentoExistente.pacienteId ||
+        procedimentoFinal !== agendamentoExistente.procedimentoId;
+      const realizado = agendamentoExistente.status === StatusAgendamento.ATENDIDO;
+
+      if ((particularPedido !== undefined || mudouPacienteOuProcedimento) && !(realizado && !mudouPacienteOuProcedimento)) {
+        const particular =
+          (particularPedido ?? agendamentoExistente.valor_particular !== null) ||
+          (await pacienteSemConvenio(user.tenant.id, pacienteFinal));
+        if (!particular) {
+          updateData.valor_particular = null;
+        } else {
+          const r = await resolverValorParticular({
+            tenantId: user.tenant.id,
+            pacienteId: pacienteFinal,
+            procedimentoId: procedimentoFinal,
+          });
+          if (!r.ok) return NextResponse.json({ error: r.erro, codigo: r.codigo }, { status: 400 });
+          updateData.valor_particular = r.valor;
+        }
+      }
     }
 
     // Atualizar agendamento
@@ -366,7 +394,7 @@ export async function PUT(
       if (body.procedimento !== undefined) camposComuns.procedimentoId = body.procedimento;
       if (body.status) camposComuns.status = body.status;
       if (body.observacoes !== undefined) camposComuns.observacoes = body.observacoes;
-      if (body.valor_particular !== undefined)
+      if ("valor_particular" in updateData)
         camposComuns.valor_particular = updateData.valor_particular;
 
       // Nova hora do dia, aplicada a cada ocorrência na data dela

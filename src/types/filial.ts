@@ -1,3 +1,11 @@
+export interface ContaBancariaFilial {
+  id: string
+  banco: string
+  agencia: string
+  conta: string
+  nome_conta: string
+}
+
 export interface Filial {
   id: string
   tenantId: string
@@ -10,6 +18,8 @@ export interface Filial {
   sap_centro_custo?: string | null
   sap_centro_custo_2?: string | null
   sap_projeto?: string | null
+  /** Contas bancárias ativas da unidade (envio ao SAP) — várias por filial */
+  contasBancarias?: ContaBancariaFilial[]
   tipo_estabelecimento?: string | null
   cidade?: string | null
   endereco?: string | null

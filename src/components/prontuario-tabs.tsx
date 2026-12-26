@@ -15,6 +15,7 @@ import {
   Contact,
   ShieldCheck,
   Landmark,
+  BadgeDollarSign,
 } from "lucide-react";
 import { formatarDataCivil, idadeEmAnos } from "@/lib/datas-fuso";
 import { ProntuarioAnamnese } from "./prontuario-anamnese";
@@ -24,6 +25,7 @@ import { ProntuarioPrescricao } from "./prontuario-prescricao";
 import { ProntuarioDiagnostico } from "./prontuario-diagnostico";
 import { ProntuarioRelatorios } from "./prontuario-relatorios";
 import { ProntuarioAnexos } from "./prontuario-anexos";
+import { ProntuarioTabelaValores } from "./prontuario-tabela-valores";
 import { ProntuarioHistorico } from "./prontuario-historico";
 
 interface Patient {
@@ -83,7 +85,7 @@ export function ProntuarioTabs({
 
   return (
     <Tabs value={activeTab} onValueChange={setActiveTab} className="w-full">
-      <TabsList className="lg:grid-cols-9">
+      <TabsList>
         <TabsTrigger value="dados" className="flex items-center gap-1">
           <User className="h-4 w-4" />
           <span>Dados</span>
@@ -119,6 +121,10 @@ export function ProntuarioTabs({
         <TabsTrigger value="anexos" className="flex items-center gap-1">
           <Paperclip className="h-4 w-4" />
           <span>Anexos</span>
+        </TabsTrigger>
+        <TabsTrigger value="tabela-valores" className="flex items-center gap-1">
+          <BadgeDollarSign className="h-4 w-4" />
+          <span>Tabela de Valores</span>
         </TabsTrigger>
       </TabsList>
 
@@ -233,6 +239,10 @@ export function ProntuarioTabs({
       </TabsContent>
 
       {/* ABA: Anexos */}
+      <TabsContent value="tabela-valores">
+        <ProntuarioTabelaValores pacienteId={patient.id} />
+      </TabsContent>
+
       <TabsContent value="anexos">
         <ProntuarioAnexos
           pacienteId={patient.id}

@@ -15,7 +15,6 @@ import {
   Dialog, DialogContent, DialogHeader, DialogTitle, DialogDescription,
 } from "@/components/ui/dialog";
 import { Badge } from "@/components/ui/badge";
-import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { Calendar } from "@/components/ui/calendar";
 import {
@@ -48,7 +47,8 @@ const formSchema = z.object({
   datasAdicionais: z.array(z.date()).optional(),
   dataLimite: z.date().optional(),
   diasDaSemana: z.array(z.number()).optional(),
-  valor_particular: z.number().min(0, "Valor não pode ser negativo").optional(),
+  // Particular: o valor vem da Tabela de Valores do paciente (não é digitado)
+  particular: z.boolean().optional(),
   horario: z.string().min(1, "Informe o horário de início"),
   horario_fim: z.string().min(1, "Informe o horário de fim"),
   // Módulo 26: unidade do atendimento. Escolhida antes da sala, porque é ela
@@ -70,6 +70,11 @@ interface TabelaItem {
   procedimentoId?: string | null;
 }
 
+export interface ValorPaciente {
+  procedimentoId: string;
+  valor: number;
+}
+
 interface NovoAgendamentoFormProps {
   pacientes: Array<{
     id: string;
@@ -87,6 +92,8 @@ interface NovoAgendamentoFormProps {
   defaultValues?: Partial<FormValues>;
   onFetchGrade?: (profissionalId: string) => Promise<BlocoGrade[]>;
   onFetchTabelaConvenio?: (convenioId: string) => Promise<TabelaItem[]>;
+  /** Tabela de Valores do paciente (valor do particular por procedimento) */
+  onFetchTabelaPaciente?: (pacienteId: string) => Promise<ValorPaciente[]>;
   /** Filiais em que o profissional pode ser agendado (grade ∩ escopo do usuário) */
   onFetchFiliais?: (profissionalId: string) => Promise<FiliaisDoProfissional>;
 }
@@ -118,6 +125,7 @@ export function NovoAgendamentoForm({
   defaultValues,
   onFetchGrade,
   onFetchTabelaConvenio,
+  onFetchTabelaPaciente,
   onFetchFiliais,
 }: NovoAgendamentoFormProps) {
   const [isSubmitting, setIsSubmitting] = useState(false);
@@ -145,6 +153,13 @@ export function NovoAgendamentoForm({
   const [tabelaItens, setTabelaItens] = useState<TabelaItem[]>([]);
   const [tabelaLoading, setTabelaLoading] = useState(false);
   const [selectedTabelaItem, setSelectedTabelaItem] = useState<TabelaItem | null>(null);
+  // Tabela de Valores do paciente (particular). null = ainda não carregada
+  const [tabelaPaciente, setTabelaPaciente] = useState<ValorPaciente[] | null>(null);
+  const [erroValor, setErroValor] = useState<string | null>(null);
+  // Na edição de um particular, o convênio não pode ser pré-selecionado por cima
+  const restaurarParticular = useRef(Boolean(defaultValues?.particular));
+  const valorParticularDe = (procedimentoId: string): number | null =>
+    tabelaPaciente?.find((t) => t.procedimentoId === procedimentoId)?.valor ?? null;
 
   // Modal de resumo
   const [showResumo, setShowResumo] = useState(false);
@@ -207,20 +222,42 @@ export function NovoAgendamentoForm({
     if (!pacienteId) return;
 
     const unico = conveniosDoPaciente.length === 1 ? conveniosDoPaciente[0].id : null;
-    const preferido =
-      pacienteSelecionado?.convenioId &&
-      conveniosDoPaciente.some((c) => c.id === pacienteSelecionado.convenioId)
+    const preferido = restaurarParticular.current
+      ? null
+      : pacienteSelecionado?.convenioId &&
+          conveniosDoPaciente.some((c) => c.id === pacienteSelecionado.convenioId)
         ? pacienteSelecionado.convenioId
         : unico;
+    const restaurando = restaurarParticular.current;
+    restaurarParticular.current = false;
 
     setSelectedConvenioId(preferido);
     if (!preferido) {
       setTabelaItens([]);
       setSelectedTabelaItem(null);
-      form.setValue("procedimento", undefined);
+      // Editando um particular, o procedimento gravado fica
+      if (!restaurando) form.setValue("procedimento", undefined);
     }
   // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pacienteId]);
+
+  // Tabela de Valores do paciente, carregada quando o atendimento é particular
+  useEffect(() => {
+    setErroValor(null);
+    if (!pacienteId || selectedConvenioId !== null || !onFetchTabelaPaciente) {
+      setTabelaPaciente(null);
+      return;
+    }
+    let ativo = true;
+    setTabelaPaciente(null);
+    onFetchTabelaPaciente(pacienteId)
+      .then((t) => ativo && setTabelaPaciente(t))
+      .catch(() => ativo && setTabelaPaciente([]));
+    return () => {
+      ativo = false;
+    };
+  // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pacienteId, selectedConvenioId]);
 
   // Busca tabela quando convênio muda
   useEffect(() => {
@@ -356,6 +393,28 @@ export function NovoAgendamentoForm({
 
   // Ao submeter o form → abre o resumo em vez de enviar direto
   const handleFormSubmit = (values: FormValues) => {
+    // Particular só sai com o valor da Tabela de Valores do paciente. O
+    // servidor confere de novo (@/lib/tabela-valores-paciente).
+    const ehParticular = selectedConvenioId === null;
+    values.particular = ehParticular;
+    if (ehParticular) {
+      if (!values.procedimento) {
+        setErroValor("Escolha o procedimento: o valor do atendimento particular vem da Tabela de Valores do paciente.");
+        return;
+      }
+      if (tabelaPaciente === null) {
+        setErroValor("Aguarde: carregando a Tabela de Valores do paciente.");
+        return;
+      }
+      if (!tabelaPaciente.some((t) => t.procedimentoId === values.procedimento)) {
+        setErroValor(
+          "Este procedimento não está na Tabela de Valores do paciente. Cadastre o valor no prontuário (aba Tabela de Valores) antes de agendar."
+        );
+        return;
+      }
+    }
+    setErroValor(null);
+
     if (values.dataLimite && values.diasDaSemana && values.diasDaSemana.length > 0) {
       values.datasAdicionais = gerarDatasRecorrentes(values.data, values.dataLimite, values.diasDaSemana);
     }
@@ -459,7 +518,11 @@ export function NovoAgendamentoForm({
     return proc ? `${proc.codigo ? proc.codigo + " — " : ""}${proc.nome}` : "—";
   })();
 
-  const valorResumo = selectedTabelaItem ? selectedTabelaItem.valor_convenio : null;
+  const valorResumo = selectedTabelaItem
+    ? selectedTabelaItem.valor_convenio
+    : selectedConvenioId === null && pendingData?.procedimento
+      ? valorParticularDe(pendingData.procedimento)
+      : null;
 
   return (
     <>
@@ -793,9 +856,6 @@ export function NovoAgendamentoForm({
                   setTabelaItens([]);
                   setSelectedTabelaItem(null);
                   form.setValue("procedimento", undefined);
-                } else {
-                  // Com convênio o valor vem da tabela — o campo manual sai de cena
-                  form.setValue("valor_particular", undefined);
                 }
               }}
             >
@@ -835,35 +895,6 @@ export function NovoAgendamentoForm({
             )}
           </div>
 
-          {/* Particular não tem tabela: o valor é combinado caso a caso */}
-          {selectedConvenioId === null && (
-            <FormField control={form.control} name="valor_particular" render={({ field }) => (
-              <FormItem>
-                <FormLabel>Valor do atendimento (R$)</FormLabel>
-                <FormControl>
-                  <Input
-                    type="number"
-                    min={0}
-                    step="0.01"
-                    placeholder="Ex: 180,00"
-                    name={field.name}
-                    ref={field.ref}
-                    onBlur={field.onBlur}
-                    value={field.value ?? ""}
-                    onChange={(e) =>
-                      field.onChange(e.target.value === "" ? undefined : Number(e.target.value))
-                    }
-                  />
-                </FormControl>
-                <p className="text-xs text-muted-foreground">
-                  Opcional. Como o paciente é particular, não existe tabela de preços —
-                  informe aqui o valor combinado para este atendimento.
-                  {" "}Numa recorrência, o mesmo valor vale para todas as ocorrências.
-                </p>
-                <FormMessage />
-              </FormItem>
-            )} />
-          )}
 
           {/* Procedimento — filtrado pela tabela do convênio */}
           <FormField control={form.control} name="procedimento" render={({ field }) => (
@@ -916,14 +947,44 @@ export function NovoAgendamentoForm({
                             </div>
                           </SelectItem>
                         ))
-                      : procedimentos.filter((p) => p.id).map((p) => (
-                          <SelectItem key={p.id} value={p.id}>
-                            {p.codigo ? `${p.codigo} — ` : ""}{p.nome}
-                          </SelectItem>
-                        ))
+                      : procedimentos.filter((p) => p.id).map((p) => {
+                          const v = valorParticularDe(p.id);
+                          return (
+                            <SelectItem key={p.id} value={p.id}>
+                              <div className="flex flex-col">
+                                <span>{p.codigo ? `${p.codigo} — ` : ""}{p.nome}</span>
+                                {tabelaPaciente !== null && (
+                                  <span className={v !== null ? "text-xs text-success-ink" : "text-xs text-warning-ink"}>
+                                    {v !== null ? formatBRL(v) : "Sem valor na tabela do paciente"}
+                                  </span>
+                                )}
+                              </div>
+                            </SelectItem>
+                          );
+                        })
                     }
                   </SelectContent>
                 </Select>
+              )}
+              {/* Particular: valor da Tabela de Valores do paciente */}
+              {selectedConvenioId === null && field.value && tabelaPaciente !== null && (
+                valorParticularDe(field.value) !== null ? (
+                  <div className="mt-1.5 flex items-center justify-between rounded-md bg-success-soft border border-success-soft px-3 py-2 text-sm">
+                    <span className="text-success-ink font-medium">Valor da tabela do paciente</span>
+                    <span className="text-success-ink font-semibold">{formatBRL(valorParticularDe(field.value))}</span>
+                  </div>
+                ) : (
+                  <div className="mt-1.5 rounded-md bg-warning-soft px-3 py-2 text-sm text-warning-ink">
+                    Este procedimento não está na Tabela de Valores do paciente — não é possível agendar como
+                    particular. Cadastre o valor no prontuário do paciente (aba <strong>Tabela de Valores</strong>).
+                  </div>
+                )
+              )}
+              {selectedConvenioId === null && pacienteId && tabelaPaciente !== null && tabelaPaciente.length === 0 && !field.value && (
+                <p className="mt-1.5 text-xs text-warning-ink">
+                  Este paciente ainda não tem nenhum valor na Tabela de Valores — o atendimento particular só pode ser
+                  agendado depois do cadastro no prontuário.
+                </p>
               )}
               {/* Preview de preço quando há item de tabela selecionado */}
               {selectedTabelaItem && (
@@ -966,6 +1027,12 @@ export function NovoAgendamentoForm({
               <FormMessage />
             </FormItem>
           )} />
+
+          {erroValor && (
+            <p role="alert" className="rounded-md bg-danger-soft px-3 py-2 text-sm text-danger-ink">
+              {erroValor}
+            </p>
+          )}
 
           <div className="flex justify-end space-x-2 pt-4">
             <Button type="button" variant="outline" onClick={onCancel}>Cancelar</Button>

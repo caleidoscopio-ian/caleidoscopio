@@ -8,7 +8,7 @@ import type { PedidoMontado, TipoPedidoSap } from "@/lib/sap/montar-pedidos";
 import type { ResultadoPedidoTeste } from "@/types/financeiro";
 
 /**
- * Envio REAL de pedidos ao SAP (Gerar Faturamento / Gerar Repasse). Server-only.
+ * Envio REAL de pedidos ao SAP (Gerar Pedido de Venda / Gerar Repasse). Server-only.
  *
  * A API não tem referência externa nem idempotência, então a ordem é o que
  * protege contra pedido duplicado ou perdido:

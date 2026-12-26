@@ -24,7 +24,7 @@ export const STATUS_FINANCEIRO: StatusFinanceiro[] = ["EM_ABERTO", "DS", "CONCIL
 export const ROTULO_STATUS_FINANCEIRO: Record<StatusFinanceiro, string> = {
   EM_ABERTO: "Em aberto",
   DS: "DS",
-  CONCILIADO: "Conciliado",
+  CONCILIADO: "Aprovado",
   GLOSADO: "Glosado",
   FINALIZADO: "Finalizado",
 };

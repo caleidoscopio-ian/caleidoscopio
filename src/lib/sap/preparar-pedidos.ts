@@ -2,6 +2,7 @@ import type { IntegracaoSap } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
 import { chaveDia } from "@/lib/datas-fuso";
 import { atendimentosPorIds } from "@/lib/financeiro/atendimentos";
+import { INCLUDE_CONTAS } from "@/lib/filial-contas";
 import {
   montarPedidos,
   type AtendimentoParaPedido,
@@ -48,12 +49,19 @@ export async function prepararPedidos(args: {
   });
   const porId = new Map(codigos.map((c) => [c.id, c]));
   const filialIds = [...new Set(codigos.map((c) => c.filialId ?? c.salaRelacao?.filialId).filter((x): x is string => !!x))];
-  // Filial do atendimento: BPL (cabeçalho do pedido, decisão de 05/12/2026) e projeto
+  // Filial do atendimento: BPL (cabeçalho do pedido, decisão de 05/12/2026),
+  // projeto e, no PV, as contas bancárias ativas (escolhidas no modal de envio)
   const filialPorId = new Map(
     (filialIds.length
       ? await prisma.filial.findMany({
           where: { tenantId, id: { in: filialIds } },
-          select: { id: true, nome: true, sap_bpl_id: true, sap_projeto: true },
+          select: {
+            id: true,
+            nome: true,
+            sap_bpl_id: true,
+            sap_projeto: true,
+            contasBancarias: tipo === "PV" ? { ...INCLUDE_CONTAS, where: { tenantId, ativo: true } } : false,
+          },
         })
       : []
     ).map((f) => [f.id, f])
@@ -81,7 +89,11 @@ export async function prepararPedidos(args: {
       profissional: { nome: l.profissional.nome, codigoFornecedor: c?.profissional.codigo_fornecedor_sap ?? null },
       procedimentoCodigoSap: c?.procedimento?.codigo_externo ?? null,
       projetoFilial: filial?.sap_projeto ?? null,
-      filial: { nome: filial?.nome ?? (filialId ? "Filial removida" : null), bpl: filial?.sap_bpl_id ?? null },
+      filial: {
+        nome: filial?.nome ?? (filialId ? "Filial removida" : null),
+        bpl: filial?.sap_bpl_id ?? null,
+        contas: (filial?.contasBancarias ?? []).map((c) => ({ ...c, filial: filial?.nome ?? "" })),
+      },
       valorCobrado: l.valor_cobrado,
       valorRepasse: l.valor_repasse,
       jaEnviado: args.recusarJaEnviados && ativo ? { referencia: ativo.referencia, docNum: ativo.docNum } : null,

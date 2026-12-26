@@ -84,7 +84,7 @@ export const ACTION_MAP: Record<string, ResourceAction> = {
   create_reports:           { resource: 'relatorios',    action: 'CREATE' },
   // Status financeiro do atendimento (página Financeiro) — mesmo recurso do Histórico de Atendimentos
   edit_status_financeiro:   { resource: 'relatorios',    action: 'UPDATE' },
-  // Gerar Faturamento / Repasse / Conciliação no SAP (página Financeiro)
+  // Gerar Pedido de Venda / Repasse / Conciliação no SAP (página Financeiro)
   send_sap:                 { resource: 'relatorios',    action: 'UPDATE' },
 
   // Permissões

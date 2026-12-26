@@ -23,7 +23,11 @@ export class ErroCodigoSap extends Error {
 }
 
 /** Lê um código-texto do corpo. Lança `ErroCodigoSap` se for inválido. */
-export function lerCodigoSap(valor: unknown, rotulo: string): string | null | undefined {
+export function lerCodigoSap(
+  valor: unknown,
+  rotulo: string,
+  max: number = TAMANHO_MAX_CODIGO_SAP
+): string | null | undefined {
   if (valor === undefined) return undefined;
   if (valor === null) return null;
   if (typeof valor !== "string" && typeof valor !== "number") {
@@ -31,8 +35,8 @@ export function lerCodigoSap(valor: unknown, rotulo: string): string | null | un
   }
   const texto = String(valor).trim();
   if (texto === "") return null;
-  if (texto.length > TAMANHO_MAX_CODIGO_SAP) {
-    throw new ErroCodigoSap(`${rotulo}: no máximo ${TAMANHO_MAX_CODIGO_SAP} caracteres`);
+  if (texto.length > max) {
+    throw new ErroCodigoSap(`${rotulo}: no máximo ${max} caracteres`);
   }
   return texto;
 }

@@ -380,3 +380,19 @@ anonimizados), rotas depois — o mesmo padrão de `conciliarGuias`.
 - [ ] `authentication.md`: slug `integracao_sap`
 - [ ] `security.md`: credenciais de terceiros sempre cifradas; nunca devolver senha
 - [ ] `api-patterns.md`: envio a sistema externo sem idempotência (§4)
+
+## Conta bancária no pedido — FEITO (26/12/2026)
+
+Implementado só no PV: modal de envio pede forma de pagamento e data de
+recebimento (lote) e a conta por pedido; payload ganhou `formaPagamento`,
+`dataRecebimento`, `banco`, `agencia`, `conta` (null em CAIXA/DINHEIRO).
+Detalhes em `.claude/rules/api-patterns.md` ("Pedido ao SAP"). Texto da
+decisão original:
+
+A filial tem várias contas (`FilialContaBancaria`). Quando o SAP definir em qual
+campo do payload e em qual pedido a conta entra: o modal de envio mostra a
+conta da filial; com **uma** conta vai ela, com **mais de uma** quem envia
+escolhe no modal (sem conta "principal" no cadastro). Pedido agrupa por
+cardCode + BPL, e filiais com o mesmo BPL podem ter contas diferentes — tratar
+a escolha por pedido.
+

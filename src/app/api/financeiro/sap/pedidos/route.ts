@@ -4,6 +4,7 @@ import { getAuthenticatedUser, hasPermission } from "@/lib/auth/server";
 import { registrarErroApi } from "@/lib/erro-prisma";
 import { prepararPedidos } from "@/lib/sap/preparar-pedidos";
 import { enviarPedidosReais } from "@/lib/sap/envio";
+import { aplicarPagamento, lerPagamentoPedido } from "@/lib/sap/montar-pedidos";
 
 const MAX_ATENDIMENTOS = 300;
 /** ~3 s por pedido no SAP: 10 cabem com folga no limite da função */
@@ -12,8 +13,11 @@ const MAX_PEDIDOS = 10;
 export const maxDuration = 60;
 
 /**
- * POST — Gerar Faturamento (PV) / Gerar Repasse (PC) de VERDADE.
- * Corpo: { tipo: "PV" | "PC", ids: string[], enviar?: boolean }
+ * POST — Gerar Pedido de Venda (PV) / Gerar Repasse (PC) de VERDADE.
+ * Corpo: { tipo: "PV" | "PC", ids: string[], enviar?: boolean, pagamento? }
+ *
+ * `pagamento` (só PV, obrigatório no envio): { forma, dataRecebimento,
+ * contas: { [chave do pedido]: contaId } } — ver `aplicarPagamento`.
  *
  * Sem `enviar`: prévia (o que vai, o que é recusado e por quê — inclusive
  * atendimento já enviado). Com `enviar: true`: exige a integração ATIVA em
@@ -69,13 +73,23 @@ export async function POST(request: NextRequest) {
         { status: 400 }
       );
 
+    // PV: forma de pagamento, data de recebimento e conta escolhidas no modal
+    let pedidos = montagem.pedidos;
+    if (tipo === "PV") {
+      const lido = lerPagamentoPedido(body.pagamento);
+      if (!lido.ok) return NextResponse.json({ success: false, error: lido.erro }, { status: 400 });
+      const aplicado = aplicarPagamento(pedidos, lido.pagamento);
+      if (!aplicado.ok) return NextResponse.json({ success: false, error: aplicado.erro }, { status: 400 });
+      pedidos = aplicado.pedidos;
+    }
+
     const envio = await enviarPedidosReais({
       config,
       tipo,
-      pedidos: montagem.pedidos,
+      pedidos,
       autor: { id: user.id, nome: user.name || user.email },
     });
-    return NextResponse.json({ ...base, enviado: true, ...envio });
+    return NextResponse.json({ ...base, pedidos, enviado: true, ...envio });
   } catch (error) {
     const { ref, classificacao } = registrarErroApi(
       { rota: "/api/financeiro/sap/pedidos", acao: "POST", tenantId: user?.tenant?.id, usuarioId: user?.id },
