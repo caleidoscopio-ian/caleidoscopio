@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { inicioDoDia, fimDoDia } from "@/lib/datas-fuso";
 import { getAuthenticatedUser } from "@/lib/auth/server";
-import { escopoPacientesSessao } from "@/lib/pacientes-da-agenda";
+import { escopoAgenda } from "@/lib/agenda-propria";
 import { registrarErroApi } from "@/lib/erro-prisma";
 
 // API para buscar agendamentos do dia atual
@@ -31,7 +31,7 @@ export async function GET(request: NextRequest) {
     const tenantId = user.tenant.id;
     // "Ver de todos" é PERMISSÃO, não cargo (mesma regra da /agenda): a
     // recepção não-admin via a agenda de hoje vazia no dashboard
-    const escopo = await escopoPacientesSessao(user);
+    const escopo = await escopoAgenda(user);
     if (escopo.restrito && !escopo.profissionalId) {
       return NextResponse.json({ success: true, data: [] });
     }

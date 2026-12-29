@@ -31,6 +31,7 @@ Você vai revisar código do projeto Caleidoscópio focando nos pontos críticos
 - [ ] Sem `console.log`?
 - [ ] Error handling padronizado?
 - [ ] Loading/error states nos componentes?
+- [ ] Arquivo/função nova não duplica lógica que já existe? (grep pela regra; achou → reaproveitar ou unificar)
 
 ### 5. Acessibilidade
 - [ ] ARIA labels presentes?

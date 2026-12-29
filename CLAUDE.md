@@ -109,6 +109,13 @@ npx prisma migrate dev  # Migration (produção)
 - **Plan agent**: Para features complexas que tocam >3 arquivos
 - **Background agents**: Para build/lint enquanto trabalha em paralelo
 
+## Reaproveitar antes de criar
+
+Antes de criar arquivo/função nova, procurar se a lógica já existe (grep pela
+regra, não pelo nome) e reaproveitar ou ajustar a existente; achou cópias, unificar
+numa só e conferir que o comportamento não mudou. Detalhes em
+`.claude/rules/typescript-prisma.md` ("Reaproveitar antes de criar").
+
 ## Práticas Proibidas (Resumo)
 
 NUNCA: `any` type · query sem `tenantId` · import de `src/` · `dangerouslySetInnerHTML` · console.log em commit · campos inexistentes no schema · enum sem validação

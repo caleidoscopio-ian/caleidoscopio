@@ -1,6 +1,7 @@
 import type { Prisma } from "@prisma/client";
 import { prisma } from "@/lib/prisma";
-import { getAuthenticatedUser, hasPermission } from "@/lib/auth/server";
+import { getAuthenticatedUser } from "@/lib/auth/server";
+import { escopoAgenda, type EscopoAgenda } from "@/lib/agenda-propria";
 
 /**
  * SES-01 — o terapeuta só inicia sessão com paciente DA SUA AGENDA.
@@ -13,14 +14,11 @@ import { getAuthenticatedUser, hasPermission } from "@/lib/auth/server";
  * 17/11/2026). Falta continua valendo — o paciente segue sendo dele.
  *
  * Quem vê todas as agendas (`view_all_schedules`: admin, coordenação) vê
- * todos os pacientes — a mesma regra da agenda.
+ * todos os pacientes — a mesma regra da agenda, que mora em
+ * `escopoAgenda` (@/lib/agenda-propria): aqui não se recalcula.
  */
 
 type Usuario = NonNullable<Awaited<ReturnType<typeof getAuthenticatedUser>>>;
-
-export type EscopoPacientesSessao =
-  | { restrito: false; profissionalId: string | null }
-  | { restrito: true; profissionalId: string | null };
 
 /** Agendamento que vincula o paciente ao profissional */
 export const agendamentoQueVincula = (profissionalId: string): Prisma.agendamentoWhereInput => ({
@@ -28,23 +26,11 @@ export const agendamentoQueVincula = (profissionalId: string): Prisma.agendament
   status: { not: "CANCELADO" },
 });
 
-export async function escopoPacientesSessao(user: Usuario): Promise<EscopoPacientesSessao> {
-  const tenantId = user.tenant!.id;
-  const [podeVerTodas, profissional] = await Promise.all([
-    hasPermission(user, "view_all_schedules"),
-    prisma.profissional.findFirst({
-      where: { usuarioId: user.id, tenantId, ativo: true },
-      select: { id: true },
-    }),
-  ]);
-  return { restrito: !podeVerTodas, profissionalId: profissional?.id ?? null };
-}
-
 /**
  * Filtro de paciente para a lista de Iniciar Sessão. Restrito sem
  * profissional vinculado → nenhum paciente (`id: { in: [] }`), nunca "todos".
  */
-export function filtroPacientesDoEscopo(escopo: EscopoPacientesSessao): Prisma.pacienteWhereInput {
+export function filtroPacientesDoEscopo(escopo: EscopoAgenda): Prisma.pacienteWhereInput {
   if (!escopo.restrito) return {};
   if (!escopo.profissionalId) return { id: { in: [] } };
   return { agendamentos: { some: agendamentoQueVincula(escopo.profissionalId) } };
@@ -71,7 +57,7 @@ export async function profissionalDaSessao(
   agendamentoId?: string | null
 ): Promise<ResultadoProfissionalSessao> {
   const tenantId = user.tenant!.id;
-  const escopo = await escopoPacientesSessao(user);
+  const escopo = await escopoAgenda(user);
 
   // Iniciada a partir de um agendamento: o terapeuta da sessão é o do
   // agendamento — inclusive quando quem clicou foi a coordenação.

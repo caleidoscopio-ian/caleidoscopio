@@ -2,7 +2,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getAuthenticatedUser, hasPermission, isAdminUser } from "@/lib/auth/server";
-import { escopoPacientesSessao, filtroPacientesDoEscopo } from "@/lib/pacientes-da-agenda";
+import { escopoAgenda } from "@/lib/agenda-propria";
+import { filtroPacientesDoEscopo } from "@/lib/pacientes-da-agenda";
 import { isValidCPF } from "@/lib/masks";
 import { Sexo, ParentescoResponsavel } from "@prisma/client";
 import { registrarErroApi } from "@/lib/erro-prisma";
@@ -141,7 +142,7 @@ export async function GET(request: NextRequest) {
     // Iniciar Sessão (SES-01): terapeuta vê só os pacientes da própria agenda.
     // As demais telas continuam com a lista completa.
     const paraSessao = searchParams.get("paraSessao") === "1";
-    const escopoSessao = paraSessao ? await escopoPacientesSessao(user) : null;
+    const escopoSessao = paraSessao ? await escopoAgenda(user) : null;
     if (escopoSessao) {
       Object.assign(where, filtroPacientesDoEscopo(escopoSessao));
     }

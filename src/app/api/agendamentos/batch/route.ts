@@ -2,7 +2,7 @@ import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "crypto";
 import { prisma } from "@/lib/prisma";
 import { getAuthenticatedUser, hasPermission, isAdminUser } from "@/lib/auth/server";
-import { MSG_SO_AGENDA_PROPRIA, podeUsarAgendaDe } from "@/lib/agenda-propria";
+import { MSG_SO_AGENDA_PROPRIA, escopoAgenda, podeUsarAgenda } from "@/lib/agenda-propria";
 import { mensagemConflitoProfissional } from "@/lib/conflito-agendamento";
 import { StatusAgendamento } from "@/types/agendamento";
 import { registrarErroApi } from "@/lib/erro-prisma";
@@ -75,7 +75,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Sem "Agenda: ver de todos", só marca na própria agenda (@/lib/agenda-propria)
-    if (!(await podeUsarAgendaDe(user, user.tenant.id, [profissionalId]))) {
+    if (!podeUsarAgenda(await escopoAgenda(user), [profissionalId])) {
       return NextResponse.json({ success: false, error: MSG_SO_AGENDA_PROPRIA }, { status: 403 });
     }
 

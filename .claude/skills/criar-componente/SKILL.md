@@ -16,7 +16,8 @@ Você vai criar um componente React para o projeto Caleidoscópio.
    - **Feature** → `src/components/{módulo}/{nome}.tsx`
    - **UI base** → Usar `npx shadcn add {componente}` (NUNCA criar manualmente)
 
-2. **Verificar componentes existentes** — Buscar em `src/components/` componentes similares como referência
+2. **Verificar componentes existentes** — Buscar em `src/components/` (e no kit) componentes similares;
+   se um quase serve, ajustar em vez de criar outro ("Reaproveitar antes de criar", `typescript-prisma.md`)
 
 3. **Implementar seguindo o padrão**:
    - `'use client'` no topo para componentes interativos

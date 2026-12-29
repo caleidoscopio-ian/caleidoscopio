@@ -3,7 +3,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { inicioDoMes } from "@/lib/datas-fuso";
 import { getAuthenticatedUser, isAdminUser } from "@/lib/auth/server";
-import { escopoPacientesSessao, filtroPacientesDoEscopo } from "@/lib/pacientes-da-agenda";
+import { escopoAgenda } from "@/lib/agenda-propria";
+import { filtroPacientesDoEscopo } from "@/lib/pacientes-da-agenda";
 import { registrarErroApi } from "@/lib/erro-prisma";
 
 // API para buscar estatísticas do dashboard
@@ -32,7 +33,7 @@ export async function GET(request: NextRequest) {
 
     // Mesma regra da agenda e de Iniciar Sessão (SES-01): quem vê todas as
     // agendas vê a clínica; o terapeuta, só os pacientes da própria agenda.
-    const escopo = await escopoPacientesSessao(user);
+    const escopo = await escopoAgenda(user);
     const dosPacientes = filtroPacientesDoEscopo(escopo);
 
     // Buscar estatísticas baseadas no perfil

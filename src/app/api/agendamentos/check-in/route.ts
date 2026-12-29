@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from 'next/server'
 import { prisma } from '@/lib/prisma'
 import { getAuthenticatedUser, hasPermission, isAdminUser } from '@/lib/auth/server'
+import { escopoAgenda } from '@/lib/agenda-propria'
 import { StatusAgendamento } from '@/types/agendamento'
 import { escopoFilialDoUsuario, intersecaoFilial } from '@/lib/filial-pessoa'
 import { parseInicioPeriodo, parseFimPeriodo, inicioDoDia, fimDoDia } from '@/lib/datas-fuso'
@@ -46,19 +47,16 @@ export async function GET(request: NextRequest) {
     // atendimentos. Esta tela não tinha restrição nenhuma, então um terapeuta
     // enxergava o check-in de todos os pacientes da clínica — as duas telas da
     // recepção discordavam entre si.
-    const podeVerTodas = await hasPermission(user, 'view_all_schedules')
+    // Regra única em @/lib/agenda-propria
+    const escopo = await escopoAgenda(user)
     let profissionalProprio: string | null = null
-    if (!podeVerTodas) {
-      const prof = await prisma.profissional.findFirst({
-        where: { usuarioId: user.id, tenantId: user.tenant.id, ativo: true },
-        select: { id: true },
-      })
-      if (!prof) {
+    if (escopo.restrito) {
+      if (!escopo.profissionalId) {
         // Sem agenda própria e sem permissão de ver as outras
         // Mesma forma da resposta normal: { success, data, total }
         return NextResponse.json({ success: true, data: [], total: 0 })
       }
-      profissionalProprio = prof.id
+      profissionalProprio = escopo.profissionalId
     }
 
     const agendamentos = await prisma.agendamento.findMany({

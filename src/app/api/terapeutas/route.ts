@@ -1,7 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getAuthenticatedUser, hasPermission, isAdminUser } from "@/lib/auth/server";
-import { agendaRestrita } from "@/lib/agenda-propria";
+import { escopoAgenda } from "@/lib/agenda-propria";
 import { escopoFilialDoUsuario, intersecaoFilial } from "@/lib/filial-pessoa";
 import {
   ESPECIALIDADE_CLINICA_LABELS,
@@ -150,10 +150,8 @@ export async function GET(request: NextRequest) {
     // "paraMarcacao=true" (agenda): sem "Agenda: ver de todos" a pessoa só
     // marca na própria agenda, então só o próprio profissional é oferecido
     // (@/lib/agenda-propria). As telas administrativas não mandam o parâmetro.
-    const restricaoAgenda =
-      searchParams.get('paraMarcacao') === 'true'
-        ? await agendaRestrita(user, user.tenant.id)
-        : ({ restrita: false } as const);
+    const escopo =
+      searchParams.get('paraMarcacao') === 'true' ? await escopoAgenda(user) : null;
 
     console.log(`🔍 Buscando terapeutas para clínica: ${user.tenant.name} (${user.tenant.id})`);
 
@@ -173,8 +171,8 @@ export async function GET(request: NextRequest) {
         ...(apenasAtendentes
           ? { tipo_vinculo: TipoVinculoProfissional.PROFISSIONAL_CLINICO }
           : {}),
-        ...(restricaoAgenda.restrita
-          ? { AND: [{ id: { in: restricaoAgenda.profissionalId ? [restricaoAgenda.profissionalId] : [] } }] }
+        ...(escopo?.restrito
+          ? { AND: [{ id: { in: escopo.profissionalId ? [escopo.profissionalId] : [] } }] }
           : {}),
       },
       select: {

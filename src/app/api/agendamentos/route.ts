@@ -8,7 +8,7 @@ import { calcularPrecoProcedimento } from "@/lib/preco-procedimento";
 import { registrarErroApi } from "@/lib/erro-prisma";
 import { montarCarimboCriacao } from "@/lib/carimbo-agendamento";
 import { escopoFilialDoUsuario, intersecaoFilial } from "@/lib/filial-pessoa";
-import { MSG_SO_AGENDA_PROPRIA, podeUsarAgendaDe } from "@/lib/agenda-propria";
+import { MSG_SO_AGENDA_PROPRIA, escopoAgenda, podeUsarAgenda } from "@/lib/agenda-propria";
 import { mensagemConflitoProfissional } from "@/lib/conflito-agendamento";
 import { validarFilialDaSala } from "@/lib/validar-filial-agendamento";
 import { avisosDoAgendamento } from "@/lib/avisos-agendamento";
@@ -121,20 +121,12 @@ export async function GET(request: NextRequest) {
     //
     // A escolha é permissão e não `tipo_vinculo` porque um coordenador que
     // atende também precisa ver os outros — cargo não expressa isso.
-    const podeVerTodas = await hasPermission(user, "view_all_schedules");
+    // Regra única em @/lib/agenda-propria
+    const escopo = await escopoAgenda(user);
 
-    if (!podeVerTodas) {
-      const profissionalDoUsuario = await prisma.profissional.findFirst({
-        where: {
-          usuarioId: user.id,
-          tenantId: user.tenant.id,
-          ativo: true,
-        },
-        select: { id: true },
-      });
-
-      if (profissionalDoUsuario) {
-        where.profissionalId = profissionalDoUsuario.id;
+    if (escopo.restrito) {
+      if (escopo.profissionalId) {
+        where.profissionalId = escopo.profissionalId;
       } else {
         // Sem agenda própria e sem permissão de ver as outras: nada a mostrar.
         // Não é erro — é cadastro incompleto ou perfil sem acesso à agenda.
@@ -399,7 +391,7 @@ export async function POST(request: NextRequest) {
     }
 
     // Sem "Agenda: ver de todos", só marca na própria agenda (@/lib/agenda-propria)
-    if (!(await podeUsarAgendaDe(user, user.tenant.id, [profissionalId]))) {
+    if (!podeUsarAgenda(await escopoAgenda(user), [profissionalId])) {
       return NextResponse.json({ error: MSG_SO_AGENDA_PROPRIA }, { status: 403 });
     }
 

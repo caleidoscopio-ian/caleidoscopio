@@ -12,7 +12,10 @@ Você vai implementar uma feature end-to-end no projeto Caleidoscópio.
 ### Fase 1: Planejamento
 1. **Entender o escopo** — O que a feature faz? Quais módulos afeta?
 2. **Analisar schema** — Ler `prisma/schema.prisma`, verificar se precisa de novos models
-3. **Mapear arquivos** — Listar todos os arquivos que serão criados/modificados
+3. **Mapear arquivos** — Listar todos os arquivos que serão criados/modificados.
+   Para cada arquivo/função NOVA, antes conferir se a lógica já existe
+   (`.claude/rules/typescript-prisma.md`, "Reaproveitar antes de criar") —
+   preferir ajustar o que existe
 4. **Apresentar plano** — Usar o Plan agent para aprovação antes de implementar
 
 ### Fase 2: Backend (se necessário alteração de schema)

@@ -2,7 +2,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getAuthenticatedUser, hasPermission, isAdminUser } from "@/lib/auth/server";
-import { MSG_SO_AGENDA_PROPRIA, agendaRestrita, podeUsarAgendaDe } from "@/lib/agenda-propria";
+import { MSG_SO_AGENDA_PROPRIA, escopoAgenda, podeUsarAgenda } from "@/lib/agenda-propria";
 import { mensagemConflitoProfissional } from "@/lib/conflito-agendamento";
 import { StatusAgendamento } from "@/types/agendamento";
 import { Prisma } from "@prisma/client";
@@ -137,7 +137,7 @@ export async function PUT(
 
     // Sem "Agenda: ver de todos", só mexe na própria agenda — de onde vem e
     // para onde vai (@/lib/agenda-propria)
-    if (!(await podeUsarAgendaDe(user, user.tenant.id, [agendamentoExistente.profissionalId, body.profissionalId]))) {
+    if (!podeUsarAgenda(await escopoAgenda(user), [agendamentoExistente.profissionalId, body.profissionalId])) {
       return NextResponse.json({ error: MSG_SO_AGENDA_PROPRIA }, { status: 403 });
     }
 
@@ -498,8 +498,8 @@ export async function DELETE(
     }
 
     // Sem "Agenda: ver de todos", só exclui na própria agenda (@/lib/agenda-propria)
-    const restricao = await agendaRestrita(user, user.tenant.id);
-    if (restricao.restrita && agendamento.profissionalId !== restricao.profissionalId) {
+    const escopo = await escopoAgenda(user);
+    if (!podeUsarAgenda(escopo, [agendamento.profissionalId])) {
       return NextResponse.json({ error: MSG_SO_AGENDA_PROPRIA }, { status: 403 });
     }
 
@@ -513,7 +513,7 @@ export async function DELETE(
           ...filtroDataDoEscopo(mode, agendamento.data_hora),
           // ocorrência da série movida para outro profissional fica fora para
           // quem só mexe na própria agenda
-          ...(restricao.restrita ? { profissionalId: restricao.profissionalId ?? "" } : {}),
+          ...(escopo.restrito ? { profissionalId: escopo.profissionalId ?? "" } : {}),
         },
         select: {
           id: true,

@@ -10,7 +10,9 @@ Você vai criar um endpoint REST API para o projeto Caleidoscópio.
 ## Etapas
 
 1. **Analisar o schema** — Ler `prisma/schema.prisma` para entender os models envolvidos
-2. **Verificar endpoints existentes** — Buscar em `src/app/api/` endpoints similares como referência
+2. **Verificar endpoints existentes** — Buscar em `src/app/api/` endpoints similares como referência,
+   e em `src/lib/` se a regra que o endpoint precisa (permissão, escopo, cálculo) já existe —
+   reaproveitar em vez de reescrever na rota ("Reaproveitar antes de criar", `typescript-prisma.md`)
 3. **Criar a estrutura de arquivos**:
    - Coleção: `src/app/api/{recurso}/route.ts` (GET lista, POST cria)
    - Item: `src/app/api/{recurso}/[id]/route.ts` (GET detalhe, PUT atualiza, DELETE remove)
