@@ -8,6 +8,8 @@ import { calcularPrecoProcedimento } from "@/lib/preco-procedimento";
 import { registrarErroApi } from "@/lib/erro-prisma";
 import { montarCarimboCriacao } from "@/lib/carimbo-agendamento";
 import { escopoFilialDoUsuario, intersecaoFilial } from "@/lib/filial-pessoa";
+import { MSG_SO_AGENDA_PROPRIA, podeUsarAgendaDe } from "@/lib/agenda-propria";
+import { mensagemConflitoProfissional } from "@/lib/conflito-agendamento";
 import { validarFilialDaSala } from "@/lib/validar-filial-agendamento";
 import { avisosDoAgendamento } from "@/lib/avisos-agendamento";
 import { particularDoCorpo, pacienteSemConvenio, resolverValorParticular } from "@/lib/tabela-valores-paciente";
@@ -396,6 +398,11 @@ export async function POST(request: NextRequest) {
       );
     }
 
+    // Sem "Agenda: ver de todos", só marca na própria agenda (@/lib/agenda-propria)
+    if (!(await podeUsarAgendaDe(user, user.tenant.id, [profissionalId]))) {
+      return NextResponse.json({ error: MSG_SO_AGENDA_PROPRIA }, { status: 403 });
+    }
+
     // Verificar conflito de horário para o profissional
     const dataHora = new Date(data_hora);
     const dataFim = new Date(horario_fim);
@@ -412,6 +419,9 @@ export async function POST(request: NextRequest) {
         id: true,
         data_hora: true,
         horario_fim: true,
+        pacienteId: true,
+        serieId: true,
+        createdAt: true,
       },
     });
 
@@ -428,8 +438,11 @@ export async function POST(request: NextRequest) {
     if (conflito) {
       return NextResponse.json(
         {
-          error:
-            "Já existe um agendamento neste horário para este profissional",
+          error: mensagemConflitoProfissional(
+            conflito,
+            pacienteId,
+            "Já existe um agendamento neste horário para este profissional"
+          ),
         },
         { status: 409 }
       );

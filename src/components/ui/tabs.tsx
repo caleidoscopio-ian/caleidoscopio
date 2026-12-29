@@ -22,6 +22,7 @@
 
 import * as React from "react"
 import * as TabsPrimitive from "@radix-ui/react-tabs"
+import { ChevronLeft, ChevronRight } from "lucide-react"
 
 import { cn } from "@/lib/utils"
 
@@ -38,24 +39,104 @@ function Tabs({
   )
 }
 
-/** Trilho das abas. Com muitas abas (o prontuário tem nove) o trilho rola na
+/** Trilho das abas. Com muitas abas (o prontuário tem dez) o trilho rola na
  *  horizontal em vez de espremer os rótulos — `scrollbar-none` esconde a barra,
- *  como no v2. */
+ *  como no v2.
+ *
+ *  Sem a barra, ninguém sabia que havia mais abas: numa tela de 1366px a
+ *  "Tabela de Valores" ficava escondida depois de "Anexos" (29/12/2026). Por
+ *  isso, quando sobra conteúdo de um lado, a borda daquele lado esmaece e
+ *  aparece uma seta ‹ ›. Quando tudo cabe, nada muda. O esmaecido é máscara
+ *  (não gradiente de cor), então funciona sobre qualquer fundo e no modo noite.
+ *  As setas não entram no Tab: pelo teclado as setas ← → do Radix já trocam de
+ *  aba, e a aba focada rola para a vista sozinha. */
 function TabsList({
   className,
   ...props
 }: React.ComponentProps<typeof TabsPrimitive.List>) {
+  const trilho = React.useRef<HTMLDivElement>(null)
+  const [sobra, setSobra] = React.useState({ esquerda: false, direita: false })
+
+  const medir = React.useCallback(() => {
+    const el = trilho.current
+    if (!el) return
+    const esquerda = el.scrollLeft > 1
+    const direita = el.scrollLeft + el.clientWidth < el.scrollWidth - 1
+    setSobra((atual) =>
+      atual.esquerda === esquerda && atual.direita === direita ? atual : { esquerda, direita }
+    )
+  }, [])
+
+  React.useEffect(() => {
+    const el = trilho.current
+    if (!el) return
+    // Abre com a aba ativa à vista (ex.: link direto para a última aba)
+    const ativa = el.querySelector<HTMLElement>('[data-state="active"]')
+    if (ativa) {
+      const fim = ativa.offsetLeft + ativa.offsetWidth
+      if (fim > el.clientWidth) el.scrollLeft = fim - el.clientWidth + 48
+    }
+    medir()
+    const observador = new ResizeObserver(medir)
+    observador.observe(el)
+    if (el.firstElementChild) observador.observe(el.firstElementChild)
+    return () => observador.disconnect()
+  }, [medir])
+
+  const rolar = (sentido: 1 | -1) => {
+    const el = trilho.current
+    if (!el) return
+    const suave = !window.matchMedia("(prefers-reduced-motion: reduce)").matches
+    el.scrollBy({ left: sentido * el.clientWidth * 0.7, behavior: suave ? "smooth" : "auto" })
+  }
+
+  const borda = "3rem"
+  const mascara =
+    sobra.esquerda || sobra.direita
+      ? `linear-gradient(to right, ${sobra.esquerda ? `transparent, #000 ${borda}` : "#000"}, ${
+          sobra.direita ? `#000 calc(100% - ${borda}), transparent` : "#000"
+        })`
+      : undefined
+
   return (
-    <div className="scrollbar-none -mx-1 max-w-full overflow-x-auto px-1 py-0.5">
-      <TabsPrimitive.List
-        data-slot="tabs-list"
-        className={cn(
-          "inline-flex w-max items-center gap-0.5 rounded-full bg-surface-sunken p-1",
-          className
-        )}
-        {...props}
-      />
+    <div className="relative -mx-1 max-w-full">
+      <div
+        ref={trilho}
+        onScroll={medir}
+        className="scrollbar-none overflow-x-auto px-1 py-0.5"
+        style={mascara ? { maskImage: mascara, WebkitMaskImage: mascara } : undefined}
+      >
+        <TabsPrimitive.List
+          data-slot="tabs-list"
+          className={cn(
+            "inline-flex w-max items-center gap-0.5 rounded-full bg-surface-sunken p-1",
+            className
+          )}
+          {...props}
+        />
+      </div>
+      {sobra.esquerda && <SetaTrilho lado="esquerda" onClick={() => rolar(-1)} />}
+      {sobra.direita && <SetaTrilho lado="direita" onClick={() => rolar(1)} />}
     </div>
+  )
+}
+
+function SetaTrilho({ lado, onClick }: { lado: "esquerda" | "direita"; onClick: () => void }) {
+  return (
+    <button
+      type="button"
+      tabIndex={-1}
+      onClick={onClick}
+      aria-label={lado === "direita" ? "Ver mais abas à direita" : "Ver abas à esquerda"}
+      className={cn(
+        "absolute top-1/2 grid size-7 -translate-y-1/2 place-items-center rounded-full",
+        "border border-hairline bg-surface text-ink-2 shadow-[0_1px_3px_rgba(15,27,61,0.12)]",
+        "transition-colors hover:text-ink",
+        lado === "direita" ? "right-0" : "left-0"
+      )}
+    >
+      {lado === "direita" ? <ChevronRight className="size-4" /> : <ChevronLeft className="size-4" />}
+    </button>
   )
 }
 

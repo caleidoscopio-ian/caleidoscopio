@@ -402,8 +402,10 @@ function AgendaPageContent() {
       const userDataEncoded = btoa(JSON.stringify(user));
 
       // Só quem tem agenda própria: a recepção acessa a agenda pelo RBAC,
-      // mas não é atendente e não deve aparecer como opção de marcação
-      const terapeutasParams = new URLSearchParams({ atende: "true" });
+      // mas não é atendente e não deve aparecer como opção de marcação.
+      // `paraMarcacao`: sem "Agenda: ver de todos", o servidor devolve só o
+      // próprio profissional (grade, filtro e formulário ficam só com ele).
+      const terapeutasParams = new URLSearchParams({ atende: "true", paraMarcacao: "true" });
       if (selectedFilialId) terapeutasParams.set("filialId", selectedFilialId);
 
       const response = await fetch(`/api/terapeutas?${terapeutasParams}`, {

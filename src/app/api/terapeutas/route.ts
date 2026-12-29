@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getAuthenticatedUser, hasPermission, isAdminUser } from "@/lib/auth/server";
+import { agendaRestrita } from "@/lib/agenda-propria";
 import { escopoFilialDoUsuario, intersecaoFilial } from "@/lib/filial-pessoa";
 import {
   ESPECIALIDADE_CLINICA_LABELS,
@@ -146,6 +147,14 @@ export async function GET(request: NextRequest) {
     // tipo_vinculo em branco conta como NÃO atende: só entra quem foi classificado.
     const apenasAtendentes = searchParams.get('atende') === 'true';
 
+    // "paraMarcacao=true" (agenda): sem "Agenda: ver de todos" a pessoa só
+    // marca na própria agenda, então só o próprio profissional é oferecido
+    // (@/lib/agenda-propria). As telas administrativas não mandam o parâmetro.
+    const restricaoAgenda =
+      searchParams.get('paraMarcacao') === 'true'
+        ? await agendaRestrita(user, user.tenant.id)
+        : ({ restrita: false } as const);
+
     console.log(`🔍 Buscando terapeutas para clínica: ${user.tenant.name} (${user.tenant.id})`);
 
     // Aqui a pergunta É "quais profissionais pertencem a esta filial", que é
@@ -163,6 +172,9 @@ export async function GET(request: NextRequest) {
         ...(profissionalIdsDaFilial ? { id: { in: profissionalIdsDaFilial } } : {}),
         ...(apenasAtendentes
           ? { tipo_vinculo: TipoVinculoProfissional.PROFISSIONAL_CLINICO }
+          : {}),
+        ...(restricaoAgenda.restrita
+          ? { AND: [{ id: { in: restricaoAgenda.profissionalId ? [restricaoAgenda.profissionalId] : [] } }] }
           : {}),
       },
       select: {

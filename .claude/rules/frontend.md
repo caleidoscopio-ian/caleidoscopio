@@ -241,7 +241,14 @@ instante é o dado, e a conversão de fuso está certa.
 (`bg-surface-sunken`, pílula branca na ativa). **Nenhuma tela precisa de classe
 no `TabsList`** — e as que tinham `grid w-full grid-cols-N` perderam: esticar
 as abas na largura toda é o oposto do v2, onde o trilho tem a largura do
-conteúdo e rola na horizontal quando não cabe (o prontuário tem nove).
+conteúdo e rola na horizontal quando não cabe (o prontuário tem dez).
+
+Como a barra de rolagem é oculta, o `TabsList` **mostra quando há aba
+escondida**: a borda do lado que sobra esmaece (máscara, funciona em qualquer
+fundo) e aparece uma seta ‹ › que rola o trilho; ao abrir, a aba ativa já vem
+à vista. Origem (29/12/2026): em tela de 1366px a "Tabela de Valores" do
+prontuário ficava depois de "Anexos" e ninguém a achava. Não reintroduzir
+trilho que rola sem indicação.
 
 | Quando | Use |
 |---|---|

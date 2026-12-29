@@ -2,6 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { randomUUID } from "crypto";
 import { prisma } from "@/lib/prisma";
 import { getAuthenticatedUser, hasPermission, isAdminUser } from "@/lib/auth/server";
+import { MSG_SO_AGENDA_PROPRIA, podeUsarAgendaDe } from "@/lib/agenda-propria";
+import { mensagemConflitoProfissional } from "@/lib/conflito-agendamento";
 import { StatusAgendamento } from "@/types/agendamento";
 import { registrarErroApi } from "@/lib/erro-prisma";
 import { montarCarimboCriacao } from "@/lib/carimbo-agendamento";
@@ -70,6 +72,11 @@ export async function POST(request: NextRequest) {
         { error: "Paciente, profissional, sala, datas (array), horário de início e fim são obrigatórios" },
         { status: 400 }
       );
+    }
+
+    // Sem "Agenda: ver de todos", só marca na própria agenda (@/lib/agenda-propria)
+    if (!(await podeUsarAgendaDe(user, user.tenant.id, [profissionalId]))) {
+      return NextResponse.json({ success: false, error: MSG_SO_AGENDA_PROPRIA }, { status: 403 });
     }
 
     // Verificar se paciente existe e pertence à clínica
@@ -256,7 +263,7 @@ export async function POST(request: NextRequest) {
     const [agendaProfissional, agendaSala] = await Promise.all([
       prisma.agendamento.findMany({
         where: { profissionalId, status: ativos, ...naJanela },
-        select: { id: true, data_hora: true, horario_fim: true },
+        select: { id: true, data_hora: true, horario_fim: true, pacienteId: true, serieId: true, createdAt: true },
       }),
       prisma.agendamento.findMany({
         where: { salaId, status: ativos, ...naJanela },
@@ -270,6 +277,9 @@ export async function POST(request: NextRequest) {
       inicio: Date,
       fim: Date
     ) => agenda.some((ag) => inicio < ag.horario_fim && fim > ag.data_hora);
+    /** Agendamento já existente do profissional que ocupa o intervalo */
+    const ocupanteDe = (inicio: Date, fim: Date) =>
+      agendaProfissional.find((ag) => inicio < ag.horario_fim && fim > ag.data_hora);
 
     // Ocorrências criadas neste mesmo lote também ocupam a sala e o
     // profissional — duas datas iguais no mesmo envio se anulavam antes
@@ -291,14 +301,15 @@ export async function POST(request: NextRequest) {
 
         const dataFim = new Date(dataHora.getTime() + duracaoMinutos * 60000);
 
-        if (
-          conflita(agendaProfissional, dataHora, dataFim) ||
-          conflita(criadosAgora, dataHora, dataFim)
-        ) {
+        const ocupante = ocupanteDe(dataHora, dataFim);
+        if (ocupante || conflita(criadosAgora, dataHora, dataFim)) {
           resultados.push({
             data: dataStr,
             success: false,
-            error: "Profissional já possui agendamento neste horário",
+            // mesmo paciente → diz que já foi marcado e quando (@/lib/conflito-agendamento)
+            error: ocupante
+              ? mensagemConflitoProfissional(ocupante, pacienteId, "Profissional já possui agendamento neste horário")
+              : "Profissional já possui agendamento neste horário",
           });
           continue;
         }

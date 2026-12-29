@@ -215,6 +215,23 @@ if (!podeVerTodas) where.profissionalId = <o próprio>;
 - recepção/coordenação → toda a agenda, **dentro das filiais do vínculo**
 - admin → tudo (`MANAGE` implica `VIEW_ALL`)
 
+**Quem não vê também não marca** (29/12/2026, `@/lib/agenda-propria`): sem
+`view_all_schedules` a pessoa só marca/edita na **própria** agenda —
+`POST /api/agendamentos`, `/batch`, `PUT` e `DELETE /api/agendamentos/[id]`
+respondem 403 (`MSG_SO_AGENDA_PROPRIA`) para outro profissional (na exclusão
+de série, ocorrência de outro profissional fica de fora), e
+`GET /api/terapeutas?paraMarcacao=true` (agenda) devolve só o próprio. Antes
+ela marcava para qualquer um, mas a grade mostrava a agenda do outro vazia
+("Livre") e o servidor recusava por conflito: a recepção tentou marcar de
+novo uma série de 52 terças que já existia. Marcar para os outros exige perfil com "ver de todos"
+(ex.: Secretaria).
+
+**Conflito com o mesmo paciente diz quando foi marcado**
+(`mensagemConflitoProfissional`, `@/lib/conflito-agendamento`): "Este paciente
+já tem agendamento neste horário com este profissional (série criada hoje às
+13:24)". Autor não aparece — o agendamento não guarda quem criou, e a decisão
+foi não alterar o banco para isso.
+
 Antes o portão era `isAdmin`, e uma secretária não-admin abria a agenda e via
 vazio — enquanto o check-in, que não tinha restrição, mostrava a recepção
 inteira. Usar `tipo_vinculo` aqui também estaria errado: um coordenador que

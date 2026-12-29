@@ -2,6 +2,8 @@
 import { NextRequest, NextResponse } from "next/server";
 import { prisma } from "@/lib/prisma";
 import { getAuthenticatedUser, hasPermission, isAdminUser } from "@/lib/auth/server";
+import { MSG_SO_AGENDA_PROPRIA, agendaRestrita, podeUsarAgendaDe } from "@/lib/agenda-propria";
+import { mensagemConflitoProfissional } from "@/lib/conflito-agendamento";
 import { StatusAgendamento } from "@/types/agendamento";
 import { Prisma } from "@prisma/client";
 import { registrarErroApi } from "@/lib/erro-prisma";
@@ -133,6 +135,12 @@ export async function PUT(
       );
     }
 
+    // Sem "Agenda: ver de todos", só mexe na própria agenda — de onde vem e
+    // para onde vai (@/lib/agenda-propria)
+    if (!(await podeUsarAgendaDe(user, user.tenant.id, [agendamentoExistente.profissionalId, body.profissionalId]))) {
+      return NextResponse.json({ error: MSG_SO_AGENDA_PROPRIA }, { status: 403 });
+    }
+
     // Se está alterando horário ou profissional, verificar conflito
     if (body.data_hora || body.horario_fim || body.profissionalId) {
       const profissionalId =
@@ -157,6 +165,9 @@ export async function PUT(
           id: true,
           data_hora: true,
           horario_fim: true,
+          pacienteId: true,
+          serieId: true,
+          createdAt: true,
         },
       });
 
@@ -169,8 +180,11 @@ export async function PUT(
       if (conflitoProf) {
         return NextResponse.json(
           {
-            error:
-              "Já existe um agendamento neste horário para este profissional",
+            error: mensagemConflitoProfissional(
+              conflitoProf,
+              body.pacienteId || agendamentoExistente.pacienteId,
+              "Já existe um agendamento neste horário para este profissional"
+            ),
           },
           { status: 409 }
         );
@@ -483,6 +497,12 @@ export async function DELETE(
       );
     }
 
+    // Sem "Agenda: ver de todos", só exclui na própria agenda (@/lib/agenda-propria)
+    const restricao = await agendaRestrita(user, user.tenant.id);
+    if (restricao.restrita && agendamento.profissionalId !== restricao.profissionalId) {
+      return NextResponse.json({ error: MSG_SO_AGENDA_PROPRIA }, { status: 403 });
+    }
+
     // Escopos de série só fazem sentido pra agendamentos com serieId —
     // sem isso, cai pro comportamento padrão (só este)
     if (isEscopoSerie(mode) && mode !== "single" && agendamento.serieId) {
@@ -491,6 +511,9 @@ export async function DELETE(
           serieId: agendamento.serieId,
           paciente: { tenantId: user.tenant.id }, // 🔒 CRÍTICO: isolamento de tenant
           ...filtroDataDoEscopo(mode, agendamento.data_hora),
+          // ocorrência da série movida para outro profissional fica fora para
+          // quem só mexe na própria agenda
+          ...(restricao.restrita ? { profissionalId: restricao.profissionalId ?? "" } : {}),
         },
         select: {
           id: true,
